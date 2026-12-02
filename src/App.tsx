@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { usePrivy } from '@privy-io/react-auth'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { usePositionStore } from '@/stores/usePositionStore'
+import { usePortfolioStore } from '@/stores/usePortfolioStore'
 import { useEffect } from 'react'
 import { useAuthStore } from '@/stores/useAuthStore'
 import Shell from '@/components/Shell'
@@ -40,6 +41,12 @@ function PositionSync() {
   const address = useActiveSolanaWallet()?.address ?? null
   const refresh = usePositionStore((s) => s.refresh)
   const clear = usePositionStore((s) => s.clear)
+  const username = useAuthStore((s) => s.username)
+  const registerOwnAddress = usePortfolioStore((s) => s.registerOwnAddress)
+
+  useEffect(() => {
+    if (username && address) registerOwnAddress(username, address)
+  }, [username, address])
 
   useEffect(() => {
     if (!authenticated || !address) { clear(); return }

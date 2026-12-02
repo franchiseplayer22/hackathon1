@@ -1,11 +1,13 @@
 import { useNavigate } from 'react-router-dom'
-import { Share2, User, ArrowUpRight } from 'lucide-react'
+import { Share2, User } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import type { Post, ForumThread } from '@/constants/models'
 import BodyText from './BodyText'
 import MarketEmbed, { outcomeColors } from './MarketEmbed'
-import { usePredictSheetStore } from '@/stores/usePredictSheetStore'
 import { fmtCents, predCallStats } from '@/lib/jupPredict'
+import { fmtPortfolio } from '@/lib/portfolio'
+import { usePortfolioStore, usePortfolioUsd } from '@/stores/usePortfolioStore'
+import { useEffect } from 'react'
 import VoteArrow, { CommentIcon } from './VoteArrow'
 import { TierUsername } from './TierBadge'
 import { useVoteStore } from '@/stores/useVoteStore'
@@ -207,20 +209,20 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
   const boardSlug = (thread?.slug || post.threadSlug || '').trim().toLowerCase()
   const boardLabel = boardSlug && boardSlug !== 'everyone' ? `#${boardSlug}` : null
   const posterHandle = resolveHandle(post.posterId)
+  const ensurePortfolio = usePortfolioStore((s) => s.ensure)
+  useEffect(() => { if (!isMyPost) ensurePortfolio(post.posterId) }, [post.posterId, isMyPost])
+  const portfolioUsd = usePortfolioUsd(post.posterId, isMyPost)
 
   const jup = post.jupPosition
   const openTrade = useTradeSheetStore((s) => s.open)
   const tradeCoin = jup ? jup.coin.toUpperCase() : null
   const pred = post.predPosition
   const market = post.market
-  const openBet = usePredictSheetStore((s) => s.open)
   const call = pred ? predCallStats(pred, market) : null
-  const predSideLabel = call?.sideLabel ?? null
   const callColor = pred && market ? RECEIPT_COLOR[outcomeColors(market)[pred.isYes ? 0 : 1]] : '#8E8E93'
   const endsLabel = call?.open && market?.endDate
     ? `Ends: ${new Date(market.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
     : null
-  const canTailPred = !!market && market.source === 'jup' && !market.isMulti && !market.closed && !market.resolvedOutcome
   const perpReceiptText = jup
     ? jup.isOpen
       ? 'Opened position'
@@ -266,6 +268,9 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
             >
               <TierUsername text={posterHandle} tier={userTier} />
             </button>
+            {portfolioUsd != null && (
+              <span className="portfolio-pill" title="Portfolio value">{fmtPortfolio(portfolioUsd)}</span>
+            )}
             {boardLabel && (
               <button
                 onClick={(e) => { e.stopPropagation(); onSelectBoard?.(boardSlug) }}
@@ -345,34 +350,21 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
                 </span>
               </button>
               {jup && tradeCoin && isJupCoin(tradeCoin) && (
-                <button
-                  className={`ticker-action ${jup.side}`}
-                  title={`Trade ${tradeCoin} — prefilled ${jup.leverage}× ${jup.side}`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    openTrade({ coin: tradeCoin, side: jup.side, leverage: jup.leverage, from: posterHandle })
-                  }}
-                >
-                  <ArrowUpRight size={19} strokeWidth={2.2} />
-                  {tradeCoin}
-                </button>
-              )}
-              {!jup && canTailPred && market && (
-                <button
-                  className={`ticker-action ${(pred?.isYes ?? true) ? 'long' : 'short'}`}
-                  title={pred ? `Tail ${posterHandle} — buy ${predSideLabel}` : 'Bet on this market'}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    openBet({ marketId: market.id, isYes: pred?.isYes ?? true, from: pred ? posterHandle : undefined })
-                  }}
-                >
-                  <ArrowUpRight size={19} strokeWidth={2.2} />
-                  {predSideLabel ?? 'Bet'}
-                  {(() => {
-                    const px = (pred?.isYes ?? true) ? market.yesPrice : market.noPrice
-                    return px ? <span style={{ fontWeight: 500, color: '#8E8E93', marginLeft: 3 }}>{fmtCents(px)}</span> : null
-                  })()}
-                </button>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {(['long', 'short'] as const).map((side) => (
+                    <button
+                      key={side}
+                      className="side-pill"
+                      title={`${side === 'long' ? 'Long' : 'Short'} ${tradeCoin} ${jup.leverage}×`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        openTrade({ coin: tradeCoin, side, leverage: jup.leverage, from: posterHandle })
+                      }}
+                    >
+                      {side === 'long' ? 'Long' : 'Short'}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
             <button
