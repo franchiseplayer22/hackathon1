@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { Post, ForumThread, MarketRef } from '../constants/models'
 import { CURATED_BOARDS, CURATED_BOARD_SLUGS, BOARD_SLUG_REMAP, inferBoard, inferBoardsForMarket } from '../constants/boards'
-import { fetchMarkets } from '../lib/polymarket'
+import { fetchMarketRef, isJupMarketId, predCallStats } from '../lib/jupPredict'
 import type { UserTierStats } from '../lib/tiers'
 import { supabase } from '../lib/supabase'
 import type { FeedQueryParams } from '../lib/ranking'
@@ -44,7 +44,118 @@ interface FeedState {
 
 const MOCK_THREADS: ForumThread[] = CURATED_BOARDS.map((b) => ({ ...b }))
 
-type RawPost = Omit<Post, 'market'> & { polymarketSlug?: string }
+type RawPost = Omit<Post, 'market'> & { polymarketSlug?: string; staticMarket?: MarketRef }
+
+const DAY = 24 * 3600 * 1000
+const daysAgo = (d: number) => new Date(Date.now() - d * DAY).toISOString()
+
+/** A seeded prediction call on a static (display-only) market. Contracts are derived from the dollar size. */
+function predMock(
+  base: Pick<Post, 'no' | 'threadSlug' | 'posterId' | 'createdAt' | 'body' | 'replyCount' | 'repostCount' | 'upvotes'>,
+  market: MarketRef,
+  call: { isYes: boolean; avgPx: number; costUsd: number; isOpen?: boolean; exitPx?: number },
+): RawPost {
+  const contracts = call.costUsd / call.avgPx
+  const predPosition = {
+    kind: 'pred' as const, marketId: market.id, isYes: call.isYes, avgPx: call.avgPx, contracts,
+    markPx: call.exitPx ?? call.avgPx, pnl: 0, isOpen: call.isOpen ?? true,
+  }
+  predPosition.pnl = predCallStats(predPosition, market).pnl
+  return { ...base, hasPosition: true, staticMarket: market, predPosition, pnl: predPosition.pnl, repostCount: base.repostCount }
+}
+
+const PM_IMG = 'https://polymarket-upload.s3.us-east-2.amazonaws.com'
+const SEEDED_PRED_POSTS: RawPost[] = [
+  predMock(
+    { no: 9101, threadSlug: 'politics', posterId: 'owen', createdAt: daysAgo(6), replyCount: 67, repostCount: 9, upvotes: 0,
+      body: 'you can always tell the difference between someone who trades and someone who just opines. one of them is accounting for tail risk.' },
+    { id: 'gop-senate-majority-2028', slug: 'gop-senate-majority-2028', question: 'Will Republicans maintain Senate majority through 2028?',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Politics', resolvedOutcome: 'Yes', leadingProbability: 1,
+      imageUrl: `${PM_IMG}/which-party-wins-the-senate-in-the-2026-midterms-OXeDuHUkn3kf.png` },
+    { isYes: true, avgPx: 0.22, costUsd: 4_200 },
+  ),
+  predMock(
+    { no: 9102, threadSlug: 'macro', posterId: 'marcus', createdAt: daysAgo(6), replyCount: 23, repostCount: 3, upvotes: 4,
+      body: 'nvidia transition is basically done at this point' },
+    { id: 'nvda-largest-company-2026', slug: 'nvda-largest-company-2026', question: 'Will NVIDIA be the largest company at the end of 2026?',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Tech', leadingProbability: 0.12, endDate: '2026-12-31T23:59:00Z',
+      imageUrl: `${PM_IMG}/will-jensen-huang-be-richest-person-on-december-31-iU8eWlv0KU_b.jpg` },
+    { isYes: true, avgPx: 0.14, costUsd: 4_500 },
+  ),
+  predMock(
+    { no: 9103, threadSlug: 'sports', posterId: 'ryan', createdAt: daysAgo(1), replyCount: 9, repostCount: 1, upvotes: 18,
+      body: '>market still sleeping on the real repricing\n>loaded size at 38¢ before the crowd woke up\nStill open and letting the whole clip ride through resolution.' },
+    { id: 'cs-liquid-mibr-pgl-singapore', slug: 'cs-liquid-mibr-pgl-singapore', question: 'Counter-Strike: Liquid vs MIBR (BO3) - PGL Major Singapore Stage 2',
+      outcomes: ['Liquid', 'MIBR'], isMulti: false, category: 'Sports', resolvedOutcome: 'MIBR', leadingProbability: 0,
+      imageUrl: `${PM_IMG}/counter-strike-image-16c415c538.png` },
+    { isYes: false, avgPx: 0.38, costUsd: 515 },
+  ),
+  predMock(
+    { no: 9104, threadSlug: 'crypto', posterId: 'theo', createdAt: daysAgo(6), replyCount: 88, repostCount: 31, upvotes: 12,
+      body: 'added more here. this is the last time you see sub 100k. macro tailwinds are aligned' },
+    { id: 'btc-100k-eoy-2026', slug: 'btc-100k-eoy-2026', question: 'Will Bitcoin reach $100K by December 31?',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Crypto', leadingProbability: 0.41, endDate: '2026-12-31T23:59:00Z',
+      imageUrl: `${PM_IMG}/BTC+fullsize.png` },
+    { isYes: true, avgPx: 0.52, costUsd: 3_800 },
+  ),
+  predMock(
+    { no: 9105, threadSlug: 'sports', posterId: 'marcus', createdAt: daysAgo(7), replyCount: 61, repostCount: 14, upvotes: 0,
+      body: '>put 4k on the chiefs to cover\n>they win by 1\nnfl is rigged' },
+    { id: 'chiefs-cover-week-12', slug: 'chiefs-cover-week-12', question: 'Will the Chiefs cover the spread in Week 12?',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Sports', resolvedOutcome: 'No', leadingProbability: 0,
+      imageUrl: 'https://a.espncdn.com/i/teamlogos/nfl/500/kc.png' },
+    { isYes: true, avgPx: 0.68, costUsd: 4_100 },
+  ),
+  predMock(
+    { no: 9106, threadSlug: 'crypto', posterId: 'trey', createdAt: daysAgo(6), replyCount: 14, repostCount: 2, upvotes: 6,
+      body: 'eth is not touching 4000 this month. faded the pump and took the no' },
+    { id: 'eth-3500-november-2026', slug: 'eth-3500-november-2026', question: 'Will Ethereum reach $3,500 in November 2026?',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Crypto', resolvedOutcome: 'No', leadingProbability: 0,
+      imageUrl: `${PM_IMG}/ETH+fullsize.jpg` },
+    { isYes: false, avgPx: 0.64, costUsd: 4_000 },
+  ),
+  predMock(
+    { no: 9107, threadSlug: 'crypto', posterId: 'kyle_m', createdAt: daysAgo(6), replyCount: 29, repostCount: 4, upvotes: 0,
+      body: 'solana was supposed to flip eth this cycle. still think it happens. just not yet.' },
+    { id: 'sol-flip-eth-2026', slug: 'sol-flip-eth-2026', question: 'Will Solana flip Ethereum by market cap in 2026?',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Crypto', leadingProbability: 0.35, endDate: '2026-12-31T23:59:00Z',
+      imageUrl: `${PM_IMG}/SOL-logo.png` },
+    { isYes: true, avgPx: 0.72, costUsd: 1_600 },
+  ),
+  predMock(
+    { no: 9108, threadSlug: 'politics', posterId: 'zack', createdAt: daysAgo(7), replyCount: 18, repostCount: 2, upvotes: 3,
+      body: 'netanyahu is not going anywhere' },
+    { id: 'netanyahu-out-may-31', slug: 'netanyahu-out-may-31', question: 'Netanyahu out by May 31?',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Politics', leadingProbability: 0.18, endDate: '2027-05-31T23:59:00Z',
+      imageUrl: `${PM_IMG}/netanyahu-out-in-2025-Vc7bE4GtiJzM.jpg` },
+    { isYes: false, avgPx: 0.62, costUsd: 1_100 },
+  ),
+  predMock(
+    { no: 9109, threadSlug: 'politics', posterId: 'mason', createdAt: daysAgo(6), replyCount: 44, repostCount: 11, upvotes: 1,
+      body: '>everyone said it was impossible\n>here we are\ngm' },
+    { id: 'republican-nominee-2028', slug: 'republican-nominee-2028', question: 'Republican Presidential Nominee 2028',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Politics', leadingProbability: 1, endDate: '2028-11-07T23:59:00Z',
+      imageUrl: `${PM_IMG}/republicans+2028.png` },
+    { isYes: true, avgPx: 0.79, costUsd: 1_100 },
+  ),
+]
+
+/** Hydrates Jupiter market ids into live MarketRefs. Ids that fail (or legacy Polymarket slugs) are left out. */
+async function fetchJupMarkets(ids: string[]): Promise<Map<string, MarketRef>> {
+  const jupIds = [...new Set(ids.filter(isJupMarketId))]
+  const out = new Map<string, MarketRef>()
+  const settled = await Promise.allSettled(jupIds.map((id) => fetchMarketRef(id)))
+  settled.forEach((r, i) => { if (r.status === 'fulfilled') out.set(jupIds[i], r.value) })
+  return out
+}
+
+/** `hl_position` jsonb holds either a perp position or a prediction position tagged `kind: 'pred'`. */
+function splitStoredPosition(raw: unknown): Pick<Post, 'jupPosition' | 'predPosition'> {
+  if (!raw || typeof raw !== 'object') return {}
+  const o = raw as Record<string, unknown>
+  if (o.kind === 'pred') return { predPosition: o as unknown as Post['predPosition'] }
+  return { jupPosition: o as unknown as Post['jupPosition'] }
+}
 
 function normalizePostBoardSlug(rawSlug: string | undefined, market?: Post['market'], body?: string): string {
   const clean = (rawSlug ?? '').trim().toLowerCase()
@@ -83,7 +194,7 @@ function buildTierStatsFromPosts(posts: Post[]): Record<string, UserTierStats> {
     if (typeof p.pnl === 'number' && Number.isFinite(p.pnl)) {
       cur.netPnl += p.pnl
     }
-    if (p.platinum || (p.jupPosition && !p.jupPosition.isOpen)) {
+    if (p.platinum || (p.jupPosition && !p.jupPosition.isOpen) || (p.predPosition && !p.predPosition.isOpen)) {
       cur.resolvedCount = Math.max(cur.resolvedCount, 1)
     }
     map[key] = cur
@@ -101,16 +212,19 @@ const MOCK_POSTS: RawPost[] = [
   { no: 9006, threadSlug: 'crypto', posterId: 'bearmode69',  createdAt: new Date(Date.now() -  75 * 60 * 1000).toISOString(), body: 'sol is overextended. smart money rotating out. this is a double top.',                                                    replyCount: 11, repostCount: 2,  upvotes: 22,  hasPosition: true,              jupPosition: { coin: 'SOL', side: 'short', leverage: 3,  entryPx: 198.40,  sz: 20.0,  pnl: -284,    isOpen: true } },
   { no: 9007, threadSlug: 'crypto', posterId: 'solana_ape',  createdAt: new Date(Date.now() - 160 * 60 * 1000).toISOString(), body: 'jup aggregator doing insane volume rn. defi on solana is actually usable. still long sol',                               replyCount: 18, repostCount: 4,  upvotes: 41,  hasPosition: true,              jupPosition: { coin: 'SOL', side: 'long',  leverage: 5,  entryPx: 157.60,  sz: 30.0,  pnl: 1218,    isOpen: true } },
   { no: 9008, threadSlug: 'crypto', posterId: 'ethbull69',   createdAt: new Date(Date.now() - 400 * 60 * 1000).toISOString(), body: 'closed my eth long. took profit. will re-enter after the retrace to 2800',                                              replyCount: 9,  repostCount: 1,  upvotes: 17,  hasPosition: true, pnl: 2140,    jupPosition: { coin: 'ETH', side: 'long',  leverage: 7,  entryPx: 2680,    sz: 2.1,   pnl: 2140,    isOpen: false, closedPx: 3700 } },
+  // ── Jupiter Prediction posts (live market ids, prices hydrated on load) ──
+  { no: 9010, threadSlug: 'politics',  posterId: 'wd2q',        createdAt: new Date(Date.now() -  38 * 60 * 1000).toISOString(), body: 'vance is the nominee. the field is not close and the market is still pricing it like a coin flip',                replyCount: 26, repostCount: 7,  upvotes: 52, hasPosition: true, polymarketSlug: 'POLY-561974',  predPosition: { kind: 'pred', marketId: 'POLY-561974',  isYes: true,  avgPx: 0.24, contracts: 2500, markPx: 0.24, pnl: 0, isOpen: true } },
+  { no: 9011, threadSlug: 'macro',     posterId: 'jM9q',        createdAt: new Date(Date.now() -  95 * 60 * 1000).toISOString(), body: 'fed hikes in december. inflation prints left them no room. loaded up on the 25bp hike',                         replyCount: 41, repostCount: 12, upvotes: 76, hasPosition: true, polymarketSlug: 'POLY-3215008', predPosition: { kind: 'pred', marketId: 'POLY-3215008', isYes: true,  avgPx: 0.61, contracts: 4000, markPx: 0.61, pnl: 0, isOpen: true } },
+  { no: 9012, threadSlug: 'crypto',    posterId: 'bearmode69',  createdAt: new Date(Date.now() - 140 * 60 * 1000).toISOString(), body: 'btc tags 55k before the year is out. took the yes, perps funding says everyone is still too long',               replyCount: 19, repostCount: 4,  upvotes: 38, hasPosition: true, polymarketSlug: 'POLY-701501',  predPosition: { kind: 'pred', marketId: 'POLY-701501',  isYes: true,  avgPx: 0.38, contracts: 1200, markPx: 0.38, pnl: 0, isOpen: true } },
+  { no: 9013, threadSlug: 'politics',  posterId: 'bK5q',        createdAt: new Date(Date.now() - 260 * 60 * 1000).toISOString(), body: 'fading the ossoff hype. too early, too many names. sold no into the pump',                                         replyCount: 11, repostCount: 2,  upvotes: 21, hasPosition: true, polymarketSlug: 'POLY-559661',  predPosition: { kind: 'pred', marketId: 'POLY-559661',  isYes: false, avgPx: 0.71, contracts: 900,  markPx: 0.80, pnl: 81, isOpen: false } },
+  ...SEEDED_PRED_POSTS,
   // ── Pure text posts across boards ────────────────────────────────────────
   { no: 9020, threadSlug: 'crypto',   posterId: 'bonkmaxi',      createdAt: new Date(Date.now() - 130 * 60 * 1000).toISOString(), body: 'solana ecosystem is on fire rn. jup is aggregating more volume than most cexes. defi is back',                      replyCount: 8,  repostCount: 2,  upvotes: 14, hasPosition: true },
-  { no: 9021, threadSlug: 'crypto',   posterId: 'cV1x',          createdAt: new Date(Date.now() - 290 * 60 * 1000).toISOString(), body: 'added more here. this is the last time you see sub 100k. macro tailwinds are aligned',                              replyCount: 88, repostCount: 31, upvotes: 144, hasPosition: true },
   { no: 9030, threadSlug: 'sports',   posterId: 'sharpkelce',    createdAt: new Date(Date.now() -  18 * 60 * 1000).toISOString(), body: 'mahomes at home in december is literally free money. bills secondary is banged up and cant cover the middle of the field', replyCount: 31, repostCount: 6, upvotes: 49, hasPosition: true },
   { no: 9031, threadSlug: 'sports',   posterId: 'bostonfade',    createdAt: new Date(Date.now() -  48 * 60 * 1000).toISOString(), body: 'celtics need to wake up. shooting 4 for 22 from three in the first half is disgusting. still think they go on an 18-4 run in Q3', replyCount: 42, repostCount: 8, upvotes: 27 },
   { no: 9032, threadSlug: 'sports',   posterId: 'kopite_fc',     createdAt: new Date(Date.now() - 125 * 60 * 1000).toISOString(), body: 'liverpool transition pace is gonna cook arsenal high line on the counter. salah and mac allister vs partey is a mismatch all day', replyCount: 23, repostCount: 4, upvotes: 29 },
   { no: 9033, threadSlug: 'sports',   posterId: 'thunderup',     createdAt: new Date(Date.now() - 220 * 60 * 1000).toISOString(), body: 'okc is +12 net rating with chet barely back. best defense in basketball and shai is top 3 in the league rn',          replyCount: 17, repostCount: 3, upvotes: 33 },
-  { no: 9040, threadSlug: 'politics', posterId: 'wd2q',          createdAt: new Date(Date.now() - 200 * 60 * 1000).toISOString(), body: '>everyone said it was impossible\n>here we are\ngm',                                                                 replyCount: 44, repostCount: 11, upvotes: 67, hasPosition: true },
   { no: 9041, threadSlug: 'politics', posterId: 'bK5q',          createdAt: new Date(Date.now() - 360 * 60 * 1000).toISOString(), body: 'senate race looking tighter than i expected. this was supposed to be a lock',                                          replyCount: 14, repostCount: 2,  upvotes: 19 },
-  { no: 9050, threadSlug: 'macro',    posterId: 'jM9q',          createdAt: new Date(Date.now() - 180 * 60 * 1000).toISOString(), body: 'you can always tell the difference between someone who trades and someone who just opines. one of them is accounting for tail risk.', replyCount: 67, repostCount: 19, upvotes: 88, hasPosition: true },
   { no: 9051, threadSlug: 'macro',    posterId: 'rX7p',          createdAt: new Date(Date.now() - 480 * 60 * 1000).toISOString(), body: "everyone's sleeping on claude. not for long. anthropic is running circles around everyone rn",                        replyCount: 3,  repostCount: 0,  upvotes: 12 },
   { no: 9060, threadSlug: 'culture',  posterId: 'cultureposter', createdAt: new Date(Date.now() - 150 * 60 * 1000).toISOString(), body: 'the algo is cooked. i should not be getting crypto ads on every platform just because i looked at sol charts once',   replyCount: 21, repostCount: 5,  upvotes: 44 },
 ]
@@ -342,7 +456,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       }
 
       const slugs = [...new Set(postRows.filter((r: any) => r.polymarket_slug).map((r: any) => r.polymarket_slug as string))]
-      const markets = await fetchMarkets(slugs)
+      const markets = await fetchJupMarkets([...slugs, ...MOCK_POSTS.map((p) => p.polymarketSlug ?? '')])
 
       const posts: Post[] = postRows
         .filter((r: any) => !HIDDEN_POST_NOS.has(Number(r.no)))
@@ -372,8 +486,8 @@ export const useFeedStore = create<FeedState>((set, get) => ({
             : undefined
           const cleanBody = String(r.body ?? '').replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n')
           const pnl = r.pnl ?? undefined
-          const jupPosition = r.hl_position && typeof r.hl_position === 'object' ? r.hl_position : undefined
-          const hasPosition = Boolean(r.has_position || r.platinum || jupPosition)
+          const { jupPosition, predPosition } = splitStoredPosition(r.hl_position)
+          const hasPosition = Boolean(r.has_position || r.platinum || jupPosition || predPosition)
           return {
             no,
             threadSlug:    normalizePostBoardSlug(r.thread_slug, market, cleanBody),
@@ -389,12 +503,15 @@ export const useFeedStore = create<FeedState>((set, get) => ({
             pnl,
             replyTo:       r.reply_to ?? undefined,
             jupPosition,
+            predPosition,
           }
         })
 
       const injectedMockPosts: Post[] = MOCK_POSTS
-        .map(({ polymarketSlug: _slug, ...p }) => ({
+        .filter((p) => !p.polymarketSlug || markets.has(p.polymarketSlug))
+        .map(({ polymarketSlug: slug, staticMarket, ...p }) => ({
           ...p,
+          market: slug ? markets.get(slug) : staticMarket,
           hasPosition: Boolean(p.hasPosition || p.pnl != null || p.jupPosition),
           platAwardedAt: p.platinum ? p.createdAt : undefined,
         }))
@@ -407,7 +524,9 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       set({ threads, posts: allPosts, avatarByUser, userTierStats: initialTierStats, loading: false })
     } catch {
       // Fall back to mock data if Supabase fails
-      const posts: Post[] = MOCK_POSTS.map(({ polymarketSlug: _slug, ...p }) => ({
+      const markets = await fetchJupMarkets(MOCK_POSTS.map((p) => p.polymarketSlug ?? '')).catch(() => new Map<string, MarketRef>())
+      const posts: Post[] = MOCK_POSTS.filter((p) => !p.polymarketSlug || markets.has(p.polymarketSlug)).map(({ polymarketSlug: slug, staticMarket, ...p }) => ({
+        market: slug ? markets.get(slug) : staticMarket,
         ...p,
         hasPosition: Boolean(p.hasPosition || p.pnl != null || p.jupPosition),
         platAwardedAt: p.platinum ? p.createdAt : undefined,
@@ -435,9 +554,11 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       const { data, error } = await q
       if (error || !data) return []
 
+      const markets = await fetchJupMarkets(data.map((r: any) => r.polymarket_slug))
       const mapped: Post[] = data
         .filter((r: any) => !HIDDEN_POST_NOS.has(Number(r.no)))
         .map((r: any) => ({
+          ...splitStoredPosition(r.hl_position),
           no:            Number(r.no) || 0,
           threadSlug:    r.thread_slug ?? 'random',
           posterId:      r.poster_id ?? 'anon',
@@ -452,7 +573,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
           pnl:           r.pnl ?? undefined,
           replyTo:       r.reply_to ?? undefined,
           market:        r.polymarket_slug
-            ? { id: r.polymarket_slug, slug: r.polymarket_slug, question: r.polymarket_slug, outcomes: ['Yes', 'No'], isMulti: false }
+            ? markets.get(r.polymarket_slug) ?? { id: r.polymarket_slug, slug: r.polymarket_slug, question: r.polymarket_slug, outcomes: ['Yes', 'No'], isMulti: false }
             : undefined,
         }))
 
@@ -575,8 +696,8 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       // Try inserting with has_position + hl_position (if 06_ranking & 12_security_and_perps migrations are applied), fall back cleanly
       const extendedRow: Record<string, any> = {
         ...baseRow,
-        has_position: Boolean(post.hasPosition || post.jupPosition),
-        ...(post.jupPosition ? { hl_position: post.jupPosition } : {}),
+        has_position: Boolean(post.hasPosition || post.jupPosition || post.predPosition),
+        ...(post.jupPosition ? { hl_position: post.jupPosition } : post.predPosition ? { hl_position: post.predPosition } : {}),
       }
       let { data, error } = await supabase
         .from('posts')

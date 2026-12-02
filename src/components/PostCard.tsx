@@ -3,6 +3,9 @@ import { Share2, User, ArrowUpRight } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import type { Post, ForumThread } from '@/constants/models'
 import BodyText from './BodyText'
+import MarketEmbed, { outcomeColors } from './MarketEmbed'
+import { usePredictSheetStore } from '@/stores/usePredictSheetStore'
+import { fmtCents, predCallStats } from '@/lib/jupPredict'
 import VoteArrow, { CommentIcon } from './VoteArrow'
 import { TierUsername } from './TierBadge'
 import { useVoteStore } from '@/stores/useVoteStore'
@@ -48,6 +51,20 @@ export function fmtPerpPnl(pnl: number): string {
   const abs = Math.abs(pnl)
   const sign = pnl >= 0 ? '+' : '-'
   return abs >= 10 ? `${sign}$${Math.round(abs).toLocaleString('en-US')}` : `${sign}$${abs.toFixed(2)}`
+}
+
+/** Receipt text colors — brighter versions of the outcome pill colors. */
+const RECEIPT_COLOR: Record<string, string> = {
+  '#15994E': '#00C805',
+  '#C93B44': '#EB2E2B',
+  '#2978C4': '#4A9BF0',
+  '#C47725': '#E58E2E',
+}
+
+function fmtCompactUsd(v: number): string {
+  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`
+  if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}K`
+  return `$${Math.round(v)}`
 }
 
 function fmtPositionUsd(usd: number): string {
@@ -153,9 +170,11 @@ interface Props {
 }
 
 export default function PostCard({ post, thread, showMarket = true, onSelectBoard }: Props) {
-  const jupPnl = post.jupPosition?.pnl ?? null
-  const isChrome = !!post.platinum || (jupPnl != null && jupPnl >= 10_000)
-  const isRekt = !isChrome && jupPnl != null && jupPnl < 0 && post.jupPosition != null && !post.jupPosition.isOpen
+  const call = post.predPosition ? predCallStats(post.predPosition, post.market) : null
+  const pnl = post.jupPosition?.pnl ?? call?.pnl ?? null
+  const settled = post.jupPosition ? !post.jupPosition.isOpen : call ? !call.open : false
+  const isChrome = !!post.platinum || (pnl != null && pnl >= 10_000)
+  const isRekt = !isChrome && pnl != null && pnl < 0 && settled
   const marketVariant: MarketVariant = isChrome ? 'chrome' : isRekt ? 'rekt' : 'standard'
   return <PostCardInner post={post} thread={thread} showMarket={showMarket} onSelectBoard={onSelectBoard} marketVariant={marketVariant} />
 }
@@ -192,11 +211,25 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
   const jup = post.jupPosition
   const openTrade = useTradeSheetStore((s) => s.open)
   const tradeCoin = jup ? jup.coin.toUpperCase() : null
+  const pred = post.predPosition
+  const market = post.market
+  const openBet = usePredictSheetStore((s) => s.open)
+  const call = pred ? predCallStats(pred, market) : null
+  const predSideLabel = call?.sideLabel ?? null
+  const callColor = pred && market ? RECEIPT_COLOR[outcomeColors(market)[pred.isYes ? 0 : 1]] : '#8E8E93'
+  const endsLabel = call?.open && market?.endDate
+    ? `Ends: ${new Date(market.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+    : null
+  const canTailPred = !!market && market.source === 'jup' && !market.isMulti && !market.closed && !market.resolvedOutcome
   const perpReceiptText = jup
     ? jup.isOpen
       ? 'Opened position'
       : `Closed @ ${fmtPerpPx(resolveHlExitPx(jup))}`
-    : null
+    : pred && call
+      ? pred.isOpen
+        ? `Bought ${call.sideLabel} @ ${fmtCents(pred.avgPx)} · ${fmtCompactUsd(call.costUsd)}`
+        : `Sold ${call.sideLabel} @ ${fmtCents(pred.markPx)} · ${fmtCompactUsd(call.costUsd)}`
+      : null
 
   return (
     <div
@@ -223,6 +256,8 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
         </button>
 
         <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
           {/* Meta row */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
             <button
@@ -239,18 +274,23 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
                 <span style={{ fontSize: 11.5, fontWeight: 600, color: '#B0B0C0' }}>{boardLabel}</span>
               </button>
             )}
-            <span style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.45)', marginLeft: 'auto', flexShrink: 0 }}>
+            <span style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.45)', marginLeft: pred ? 0 : 'auto', flexShrink: 0 }}>
               {relativeTime(post.createdAt)}
             </span>
           </div>
 
-          {/* Perp receipt */}
+          {/* Position receipt */}
           {perpReceiptText && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
-              <div style={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: '#686870', flexShrink: 0 }} />
-              <span style={{ fontSize: 12, color: '#8E8E93', fontWeight: 600 }}>{perpReceiptText}</span>
+              <div style={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: pred ? callColor : '#686870', flexShrink: 0 }} />
+              <span style={{ fontSize: 12, color: pred ? callColor : '#8E8E93', fontWeight: 600 }}>{perpReceiptText}</span>
             </div>
           )}
+          </div>
+          {endsLabel && (
+            <span style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.5)', flexShrink: 0 }}>{endsLabel}</span>
+          )}
+          </div>
 
           {/* Body */}
           {(post.body ?? '').trim().length > 0 && (
@@ -272,6 +312,16 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
           {/* Jupiter Perp card */}
           {showMarket && jup && (
             <JupPerpEmbed hl={jup} cardVariant={marketVariant} />
+          )}
+
+          {/* Prediction market card */}
+          {showMarket && !jup && market && (
+            <MarketEmbed
+              market={market}
+              call={call ?? undefined}
+              posterHandle={pred ? posterHandle : undefined}
+              cardVariant={marketVariant}
+            />
           )}
 
           {/* Action row */}
@@ -305,6 +355,23 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
                 >
                   <ArrowUpRight size={19} strokeWidth={2.2} />
                   {tradeCoin}
+                </button>
+              )}
+              {!jup && canTailPred && market && (
+                <button
+                  className={`ticker-action ${(pred?.isYes ?? true) ? 'long' : 'short'}`}
+                  title={pred ? `Tail ${posterHandle} — buy ${predSideLabel}` : 'Bet on this market'}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    openBet({ marketId: market.id, isYes: pred?.isYes ?? true, from: pred ? posterHandle : undefined })
+                  }}
+                >
+                  <ArrowUpRight size={19} strokeWidth={2.2} />
+                  {predSideLabel ?? 'Bet'}
+                  {(() => {
+                    const px = (pred?.isYes ?? true) ? market.yesPrice : market.noPrice
+                    return px ? <span style={{ fontWeight: 500, color: '#8E8E93', marginLeft: 3 }}>{fmtCents(px)}</span> : null
+                  })()}
                 </button>
               )}
             </div>

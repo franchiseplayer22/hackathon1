@@ -48,7 +48,6 @@ body {
 
 .app-shell {
   width: 100%;
-  max-width: 430px;
   height: 100dvh;
   position: relative;
   display: flex;
@@ -391,3 +390,7 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
   align-items: center;
   justify-content: center;
 }
+
+/* Prediction market pills — tappable to bet */
+.bet-pill { transition: background-color 0.12s, border-color 0.12s; }
+.bet-pill:hover { background: rgba(255,255,255,0.08); border-color: #fff !important; }

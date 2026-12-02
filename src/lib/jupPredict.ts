@@ -1,0 +1,420 @@
+/**
+ * Jupiter Prediction Market API — Polymarket + Kalshi liquidity, traded on Solana.
+ * Base: https://api.jup.ag/prediction/v1 (keyless works at a low rate; set VITE_JUP_API_KEY for more).
+ *
+ * Units: market prices (`buyYesPriceUsd` …) and position/order USD fields are micro-USD (1_000_000 = $1).
+ * Order `depositAmount` is in the deposit mint's native units (USDC: 1_000_000 = $1).
+ */
+import type { MarketRef, PredPositionRef } from '@/constants/models'
+import { USDC_MINT } from '@/lib/jupPerps'
+
+const BASE = 'https://api.jup.ag/prediction/v1'
+const API_KEY = (import.meta.env.VITE_JUP_API_KEY ?? '').trim()
+
+/** Jupiter rejects buys under $5. */
+export const MIN_ORDER_USD = 5
+
+const MICRO = 1_000_000
+
+const num = (v: unknown): number => {
+  const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''))
+  return Number.isFinite(n) ? n : 0
+}
+const micro = (v: unknown): number => num(v) / MICRO
+
+/** Jupiter market/event ids are uppercase (POLY-559661, KXFOO-26DEC31-ABC). Legacy Polymarket slugs are lowercase. */
+export function isJupMarketId(id: string | undefined | null): id is string {
+  return !!id && /^[A-Z0-9][A-Z0-9_-]*$/.test(id)
+}
+
+async function readError(res: Response): Promise<string> {
+  try {
+    const j = await res.json()
+    return j.message || j.error || `Jupiter prediction error ${res.status}`
+  } catch {
+    return `Jupiter prediction error ${res.status}`
+  }
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined) }
+  if (API_KEY) headers['x-api-key'] = API_KEY
+  if (init.body) headers['content-type'] = 'application/json'
+  const res = await fetch(`${BASE}${path}`, { ...init, headers })
+  if (!res.ok) throw new Error(await readError(res))
+  return res.json() as Promise<T>
+}
+
+// ───────────────────────────── Markets ─────────────────────────────
+
+export interface PredMarket {
+  marketId: string
+  eventId: string
+  provider: string
+  title: string
+  status: 'open' | 'closed' | 'cancelled'
+  result: 'yes' | 'no' | null
+  closeTime: number | null
+  imageUrl: string | null
+  outcomes: string[]
+  rules: string
+  /** Prices in USD (0–1). */
+  buyYes: number
+  buyNo: number
+  sellYes: number
+  sellNo: number
+  volume: number
+}
+
+export interface PredEvent {
+  eventId: string
+  title: string
+  subtitle: string
+  category: string
+  imageUrl: string | null
+  closeTime: string | null
+  isLive: boolean
+  volumeUsd: number
+  markets: PredMarket[]
+}
+
+function parseMarket(r: any, eventId?: string): PredMarket {
+  const p = r.pricing ?? {}
+  return {
+    marketId: String(r.marketId),
+    eventId: String(r.eventId ?? eventId ?? ''),
+    provider: String(r.provider ?? ''),
+    title: String(r.title ?? ''),
+    status: r.status === 'closed' || r.status === 'cancelled' ? r.status : 'open',
+    result: r.result === 'yes' || r.result === 'no' ? r.result : null,
+    closeTime: r.closeTime ? num(r.closeTime) : null,
+    imageUrl: r.imageUrl || null,
+    outcomes: Array.isArray(r.outcomes) && r.outcomes.length === 2 ? r.outcomes : ['Yes', 'No'],
+    rules: [r.rulesPrimary, r.rulesSecondary].filter(Boolean).join('\n\n'),
+    buyYes: micro(p.buyYesPriceUsd),
+    buyNo: micro(p.buyNoPriceUsd),
+    sellYes: micro(p.sellYesPriceUsd),
+    sellNo: micro(p.sellNoPriceUsd),
+    volume: num(p.volume),
+  }
+}
+
+function parseEvent(r: any): PredEvent {
+  const m = r.metadata ?? {}
+  return {
+    eventId: String(r.eventId),
+    title: String(m.title ?? ''),
+    subtitle: String(m.subtitle ?? ''),
+    category: String(r.category ?? ''),
+    imageUrl: m.imageUrl || null,
+    closeTime: m.closeTime ?? null,
+    isLive: Boolean(r.isLive),
+    volumeUsd: micro(r.volumeUsd),
+    markets: Array.isArray(r.markets) ? r.markets.map((x: any) => parseMarket(x, r.eventId)) : [],
+  }
+}
+
+/** Implied YES probability: midpoint of the YES bid/ask, falling back to whichever side exists. */
+export function yesProbability(m: Pick<PredMarket, 'buyYes' | 'sellYes'>): number {
+  if (m.buyYes > 0 && m.sellYes > 0) return (m.buyYes + m.sellYes) / 2
+  return m.buyYes || m.sellYes || 0.5
+}
+
+export type PredCategory = 'all' | 'crypto' | 'sports' | 'politics' | 'esports' | 'culture' | 'economics' | 'tech'
+
+export async function fetchEvents(opts: {
+  category?: PredCategory
+  filter?: 'new' | 'live' | 'trending' | 'upcoming'
+  provider?: 'polymarket' | 'kalshi'
+  start?: number
+  end?: number
+} = {}, signal?: AbortSignal): Promise<PredEvent[]> {
+  const q = new URLSearchParams({ includeMarkets: 'true', start: String(opts.start ?? 0), end: String(opts.end ?? 20) })
+  if (opts.category && opts.category !== 'all') q.set('category', opts.category)
+  if (opts.filter) q.set('filter', opts.filter)
+  if (opts.provider) q.set('provider', opts.provider)
+  const j = await call<{ data?: any[] }>(`/events?${q}`, { signal })
+  return (j.data ?? []).map(parseEvent)
+}
+
+export async function searchEvents(query: string, limit = 20, signal?: AbortSignal): Promise<PredEvent[]> {
+  const q = new URLSearchParams({ query, limit: String(limit) })
+  const j = await call<{ data?: any[] }>(`/events/search?${q}`, { signal })
+  return (j.data ?? []).map(parseEvent)
+}
+
+const eventCache = new Map<string, Promise<PredEvent>>()
+
+/** Event with its markets. Cached for the session (titles/images don't change; use fetchMarket for fresh prices). */
+export function fetchEvent(eventId: string): Promise<PredEvent> {
+  let p = eventCache.get(eventId)
+  if (!p) {
+    p = call<any>(`/events/${encodeURIComponent(eventId)}?includeMarkets=true`).then(parseEvent)
+    p.catch(() => eventCache.delete(eventId))
+    eventCache.set(eventId, p)
+  }
+  return p
+}
+
+export async function fetchMarket(marketId: string, signal?: AbortSignal): Promise<PredMarket> {
+  return parseMarket(await call<any>(`/markets/${encodeURIComponent(marketId)}`, { signal }))
+}
+
+/** Market + its event, mapped to the app's MarketRef. */
+export async function fetchMarketRef(marketId: string): Promise<MarketRef> {
+  const market = await fetchMarket(marketId)
+  const event = market.eventId ? await fetchEvent(market.eventId).catch(() => null) : null
+  return toMarketRef(market, event)
+}
+
+const CATEGORY_LABEL: Record<string, string> = {
+  crypto: 'Crypto', sports: 'Sports', politics: 'Politics', esports: 'Esports',
+  culture: 'Culture', economics: 'Economics', tech: 'Tech',
+}
+
+/**
+ * One tradable market as a MarketRef. In a multi-market event ("Democratic Nominee 2028" → "Jon Ossoff")
+ * the question becomes "Event — Market" so the card reads on its own.
+ */
+export function toMarketRef(m: PredMarket, event?: PredEvent | null): MarketRef {
+  const multi = !!event && event.markets.length > 1
+  const eventTitle = event?.title || m.title
+  const question = multi && m.title && m.title !== eventTitle ? `${eventTitle} — ${m.title}` : eventTitle
+  return {
+    id: m.marketId,
+    slug: m.marketId,
+    source: 'jup',
+    eventId: m.eventId || event?.eventId,
+    question,
+    outcomes: m.outcomes,
+    leadingProbability: yesProbability(m),
+    yesPrice: m.buyYes,
+    noPrice: m.buyNo,
+    imageUrl: m.imageUrl || event?.imageUrl || undefined,
+    isMulti: false,
+    resolvedOutcome: m.result ? (m.result === 'yes' ? m.outcomes[0] : m.outcomes[1]) : undefined,
+    category: event ? CATEGORY_LABEL[event.category] ?? event.category : undefined,
+    volume: event?.volumeUsd,
+    endDate: m.closeTime ? new Date(m.closeTime * 1000).toISOString() : event?.closeTime ?? undefined,
+    closed: m.status !== 'open',
+  }
+}
+
+/** A whole event as one card: binary events map to their market, multi-outcome events list the top submarkets. */
+export function eventToMarketRef(e: PredEvent): MarketRef | null {
+  const open = e.markets.filter((m) => m.status === 'open')
+  if (open.length === 0) return null
+  if (open.length === 1) return toMarketRef(open[0], e)
+  const subs = [...open].sort((a, b) => yesProbability(b) - yesProbability(a))
+  return {
+    id: e.eventId,
+    slug: subs[0].marketId,
+    source: 'jup',
+    eventId: e.eventId,
+    question: e.title,
+    outcomes: ['Yes', 'No'],
+    imageUrl: e.imageUrl ?? undefined,
+    isMulti: true,
+    category: CATEGORY_LABEL[e.category] ?? e.category,
+    volume: e.volumeUsd,
+    endDate: e.closeTime ?? undefined,
+    submarkets: subs.map((m) => ({ id: m.marketId, slug: m.marketId, label: m.title, probability: yesProbability(m) })),
+  }
+}
+
+// ───────────────────────────── Positions ─────────────────────────────
+
+export interface PredPosition {
+  pubkey: string
+  marketId: string
+  eventId: string
+  isYes: boolean
+  contracts: number
+  /** USD per contract (0–1). */
+  avgPx: number
+  markPx: number | null
+  costUsd: number
+  valueUsd: number
+  pnlUsd: number
+  pnlPct: number
+  payoutUsd: number
+  claimable: boolean
+  claimed: boolean
+  title: string
+  eventTitle: string
+  imageUrl: string | null
+  openedAt: number
+}
+
+function parsePosition(r: any): PredPosition {
+  const mm = r.marketMetadata ?? {}
+  const em = r.eventMetadata ?? {}
+  return {
+    pubkey: String(r.pubkey),
+    marketId: String(r.marketId ?? ''),
+    eventId: String(r.eventId ?? em.eventId ?? ''),
+    isYes: Boolean(r.isYes),
+    contracts: r.contractsDecimal != null ? num(r.contractsDecimal) : micro(r.contractsMicro),
+    avgPx: micro(r.avgPriceUsd),
+    markPx: r.markPriceUsd != null ? micro(r.markPriceUsd) : null,
+    costUsd: micro(r.totalCostUsd),
+    valueUsd: micro(r.valueUsd),
+    pnlUsd: micro(r.pnlUsdAfterFees ?? r.pnlUsd),
+    pnlPct: num(r.pnlUsdAfterFeesPercent ?? r.pnlUsdPercent),
+    payoutUsd: micro(r.payoutUsd),
+    claimable: Boolean(r.claimable),
+    claimed: Boolean(r.claimed),
+    title: String(mm.title ?? ''),
+    eventTitle: String(em.title ?? ''),
+    imageUrl: mm.imageUrl || em.imageUrl || null,
+    openedAt: num(r.openedAt) * 1000,
+  }
+}
+
+export async function fetchPredPositions(ownerPubkey: string, signal?: AbortSignal): Promise<PredPosition[]> {
+  const q = new URLSearchParams({ ownerPubkey })
+  const j = await call<{ data?: any[] }>(`/positions?${q}`, { signal })
+  return (j.data ?? []).map(parsePosition)
+}
+
+// ───────────────────────────── Trading ─────────────────────────────
+
+export interface PredOrderQuote {
+  contracts: number
+  /** Worst-case fill price per contract (0–1). */
+  maxPx: number
+  feeUsd: number
+  /** What the new contracts pay if the side wins. */
+  payoutUsd: number
+}
+
+export interface BuiltPredTx {
+  /** Base64 unsigned VersionedTransaction. */
+  transaction: string
+  /** Opaque — pass back to /execute unchanged. */
+  context?: unknown
+  quote: PredOrderQuote
+}
+
+function parseOrderResponse(j: any): BuiltPredTx {
+  if (!j.transaction) throw new Error('Jupiter returned no transaction')
+  const o = j.order ?? {}
+  const contracts = o.contractsDecimal != null ? num(o.contractsDecimal) : micro(o.contractsMicro)
+  return {
+    transaction: j.transaction,
+    context: j.execution?.context,
+    quote: {
+      contracts,
+      maxPx: micro(o.maxBuyPriceUsd ?? o.minSellPriceUsd),
+      feeUsd: micro(o.estimatedTotalFeeUsd),
+      payoutUsd: o.payoutUsd != null ? micro(o.payoutUsd) : contracts,
+    },
+  }
+}
+
+/** Builds an unsigned buy order paid in USDC. */
+export async function buildBuyOrder(p: {
+  ownerPubkey: string
+  marketId: string
+  isYes: boolean
+  amountUsd: number
+}, signal?: AbortSignal): Promise<BuiltPredTx> {
+  const j = await call<any>('/orders', {
+    method: 'POST',
+    signal,
+    body: JSON.stringify({
+      ownerPubkey: p.ownerPubkey,
+      marketId: p.marketId,
+      isYes: p.isYes,
+      isBuy: true,
+      depositAmount: String(Math.floor(p.amountUsd * MICRO)),
+      depositMint: USDC_MINT,
+    }),
+  })
+  return parseOrderResponse(j)
+}
+
+/** Builds an unsigned tx that sells every contract in a position (before resolution). */
+export async function buildClosePosition(positionPubkey: string, ownerPubkey: string): Promise<BuiltPredTx> {
+  const j = await call<any>(`/positions/${encodeURIComponent(positionPubkey)}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ ownerPubkey }),
+  })
+  return parseOrderResponse(j)
+}
+
+/** Builds an unsigned claim tx for a winning, resolved position. Send it via RPC (no /execute context). */
+export async function buildClaim(positionPubkey: string, ownerPubkey: string): Promise<{ transaction: string; payoutUsd: number }> {
+  const j = await call<any>(`/positions/${encodeURIComponent(positionPubkey)}/claim`, {
+    method: 'POST',
+    body: JSON.stringify({ ownerPubkey }),
+  })
+  if (!j.transaction) throw new Error('Jupiter returned no transaction')
+  return { transaction: j.transaction, payoutUsd: micro(j.position?.payoutAmountUsd) }
+}
+
+/** Submits a user-signed order/close tx through Jupiter. Returns the tx signature. */
+export async function executePredTx(signedTxBase64: string, context?: unknown): Promise<string> {
+  const j = await call<{ status: string; signature: string | null; error: string | null }>('/execute', {
+    method: 'POST',
+    body: JSON.stringify({ signedTransaction: signedTxBase64, ...(context !== undefined ? { context } : {}) }),
+  })
+  if (j.status !== 'Success' || !j.signature) throw new Error(j.error || 'Order failed')
+  return j.signature
+}
+
+const SOLANA_RPC = (import.meta.env.VITE_SOLANA_RPC_URL ?? '').trim() || 'https://api.mainnet-beta.solana.com'
+
+/** Claims have no /execute context, so they go straight to an RPC. Returns the tx signature. */
+export async function sendSignedToRpc(signedTx: Uint8Array): Promise<string> {
+  const { Connection } = await import('@solana/web3.js')
+  const conn = new Connection(SOLANA_RPC, 'confirmed')
+  return conn.sendRawTransaction(signedTx, { skipPreflight: true })
+}
+
+export function fmtCents(px: number): string {
+  const c = px * 100
+  if (c > 0 && c < 1) return '<1¢'
+  if (c > 99 && c < 100) return '>99¢'
+  return `${Math.round(c)}¢`
+}
+
+// ───────────────────────────── Post call stats ─────────────────────────────
+
+export interface PredCallStats {
+  sideLabel: string
+  avgPx: number
+  costUsd: number
+  /** Live price while open; 1/0 once resolved; exit price if sold early. */
+  exitPx: number
+  valueUsd: number
+  pnl: number
+  pnlPct: number
+  /** Still held on a live market (card shows "Position $X" + outcome odds). */
+  open: boolean
+  /** Market resolved and the called side won. */
+  won: boolean | null
+}
+
+/** Everything a prediction post card shows, derived from the position + current market so numbers stay consistent. */
+export function predCallStats(p: PredPositionRef, m?: MarketRef): PredCallStats {
+  const outs = m?.outcomes?.length === 2 ? m.outcomes : ['Yes', 'No']
+  const sideLabel = p.isYes ? outs[0] : outs[1]
+  const costUsd = p.avgPx * p.contracts
+  let exitPx = p.markPx
+  let won: boolean | null = null
+  if (m?.resolvedOutcome) {
+    won = m.resolvedOutcome.trim().toLowerCase() === sideLabel.trim().toLowerCase()
+    exitPx = won ? 1 : 0
+  } else if (p.isOpen && m?.leadingProbability != null) {
+    exitPx = p.isYes ? m.leadingProbability : 1 - m.leadingProbability
+  }
+  const valueUsd = exitPx * p.contracts
+  const pnl = valueUsd - costUsd
+  return {
+    sideLabel, avgPx: p.avgPx, costUsd, exitPx, valueUsd, pnl,
+    pnlPct: costUsd > 0 ? (pnl / costUsd) * 100 : 0,
+    open: p.isOpen && !m?.resolvedOutcome,
+    won,
+  }
+}

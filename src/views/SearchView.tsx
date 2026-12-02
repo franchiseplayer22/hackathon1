@@ -1,8 +1,26 @@
 import { useState, useEffect, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, X } from 'lucide-react'
 import { C } from '@/constants/tokens'
-import { searchPolymarket, type MarketSearchResult } from '@/lib/polymarket'
+import { fetchEvents, searchEvents, yesProbability, type PredEvent } from '@/lib/jupPredict'
+
+interface MarketSearchResult { id: string; slug: string; title: string; imageUrl: string | null; probability: number | null; volume: number }
+
+/** One row per event; tapping opens its leading open market. */
+function toResults(events: PredEvent[]): MarketSearchResult[] {
+  return events.flatMap((e) => {
+    const open = e.markets.filter((m) => m.status === 'open').sort((a, b) => yesProbability(b) - yesProbability(a))
+    if (open.length === 0) return []
+    return [{
+      id: e.eventId,
+      slug: open[0].marketId,
+      title: open.length > 1 ? `${e.title} — ${open[0].title}` : e.title,
+      imageUrl: e.imageUrl,
+      probability: yesProbability(open[0]),
+      volume: e.volumeUsd,
+    }]
+  })
+}
 import { searchUsers } from '@/lib/auth'
 
 type Tab = 'markets' | 'users'
@@ -10,12 +28,18 @@ type Tab = 'markets' | 'users'
 export default function SearchView() {
   const navigate = useNavigate()
   const [tab, setTab] = useState<Tab>('markets')
-  const [query, setQuery] = useState('')
+  const [params] = useSearchParams()
+  const [query, setQuery] = useState(params.get('q') ?? '')
   const [markets, setMarkets] = useState<MarketSearchResult[]>([])
+  const [trending, setTrending] = useState<MarketSearchResult[]>([])
   const [users, setUsers] = useState<{ username: string; address: string }[]>([])
   const [loading, setLoading] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => {
+    fetchEvents({ filter: 'trending', end: 15 }).then((e) => setTrending(toResults(e))).catch(() => {})
+  }, [])
 
   useEffect(() => {
     clearTimeout(timer.current)
@@ -24,8 +48,8 @@ export default function SearchView() {
       setLoading(true)
       try {
         if (tab === 'markets') {
-          const res = await searchPolymarket(query).catch(() => [])
-          setMarkets(res)
+          const res = await searchEvents(query).catch(() => [])
+          setMarkets(toResults(res))
         } else {
           const res = await searchUsers(query).catch(() => [])
           setUsers(res)
@@ -86,7 +110,10 @@ export default function SearchView() {
         </div>
       ) : tab === 'markets' ? (
         <div>
-          {markets.map((m) => (
+          {!query && trending.length > 0 && (
+            <div className="trade-label" style={{ padding: '14px 16px 4px' }}>Trending on Jupiter</div>
+          )}
+          {(query ? markets : trending).map((m) => (
             <button
               key={m.id}
               onClick={() => navigate(`/market/${m.slug}`)}
@@ -99,7 +126,7 @@ export default function SearchView() {
                 <div style={{ fontSize: 12.5, color: C.secondary }}>
                   {m.probability != null ? `${Math.round(m.probability * 100)}%` : ''}
                   {m.probability != null && m.volume > 0 ? ' · ' : ''}
-                  {m.volume > 0 ? `$${(m.volume / 1000).toFixed(0)}k Vol` : ''}
+                  {m.volume > 0 ? `${m.volume >= 1e6 ? `$${(m.volume / 1e6).toFixed(1)}M` : `$${(m.volume / 1000).toFixed(0)}k`} Vol` : ''}
                 </div>
               </div>
             </button>
@@ -130,7 +157,7 @@ export default function SearchView() {
         </div>
       )}
 
-      {!query && (
+      {!query && (tab === 'users' || trending.length === 0) && (
         <div style={{ padding: 24, textAlign: 'center', color: C.secondary, fontSize: 14 }}>Search markets or users</div>
       )}
     </div>

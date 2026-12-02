@@ -24,6 +24,26 @@ export interface MarketRef {
   volume?: number
   submarkets?: MarketSubmarketRef[]
   endDate?: string
+  /** 'jup' = live Jupiter Prediction market; `id` is a tradable Jupiter marketId (or eventId when isMulti). */
+  source?: 'jup'
+  eventId?: string
+  /** Buy prices in USD (0–1). */
+  yesPrice?: number
+  noPrice?: number
+  closed?: boolean
+}
+
+/** A Jupiter Prediction position attached to a post. Prices are USD per contract (0–1). */
+export interface PredPositionRef {
+  kind: 'pred'
+  marketId: string
+  isYes: boolean
+  avgPx: number
+  contracts: number
+  /** Current (or settled) price per contract. */
+  markPx: number
+  pnl: number
+  isOpen: boolean
 }
 
 export interface TopReply {
@@ -70,6 +90,7 @@ export interface Post {
     closedPx?: number
     liqPx?: number
   }
+  predPosition?: PredPositionRef
 }
 
 export type ThreadStatus = 'live' | 'settled' | 'archived'

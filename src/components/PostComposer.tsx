@@ -4,7 +4,8 @@ import { C } from '@/constants/tokens'
 import type { Post } from '@/constants/models'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useFeedStore } from '@/stores/useFeedStore'
-import { usePositionStore } from '@/stores/usePositionStore'
+import { usePositionStore, isLivePred } from '@/stores/usePositionStore'
+import { fetchMarketRef, fmtCents } from '@/lib/jupPredict'
 import { CURATED_BOARDS } from '@/constants/boards'
 import { MIN_POSITION_USD, canPost } from '@/lib/postGate'
 import { useIsDesktop } from '@/lib/useIsDesktop'
@@ -26,16 +27,20 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
   const positions = usePositionStore((s) => s.positions)
   const walletAddress = usePositionStore((s) => s.walletAddress)
   const unlocked = canPost(openNotionalUsd)
+  const predPositions = usePositionStore((s) => s.predPositions)
   const sortedPositions = [...positions].sort((a, b) => b.sizeUsd - a.sizeUsd)
+  const livePreds = predPositions.filter(isLivePred).sort((a, b) => b.valueUsd - a.valueUsd)
   // Attach the biggest position by default; null = keep it in the background.
-  const [attachKey, setAttachKey] = useState<string | null>(sortedPositions[0]?.pubkey ?? null)
+  const [attachKey, setAttachKey] = useState<string | null>(sortedPositions[0]?.pubkey ?? livePreds[0]?.pubkey ?? null)
   const attached = sortedPositions.find((p) => p.pubkey === attachKey) ?? null
+  const attachedPred = livePreds.find((p) => p.pubkey === attachKey) ?? null
   const ready = unlocked && !!username && body.trim().length > 0 && !submitting
 
   async function handleSubmit() {
     const clean = body.trim()
     if (!ready) return
     setSubmitting(true)
+    const market = attachedPred ? await fetchMarketRef(attachedPred.marketId).catch(() => undefined) : undefined
     const post: Post = {
       no: Date.now(),
       threadSlug: board,
@@ -56,6 +61,20 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
           pnl: attached.pnlUsd,
           isOpen: true,
           liqPx: attached.liqPx ?? undefined,
+        },
+      } : {}),
+      ...(attachedPred ? {
+        pnl: attachedPred.pnlUsd,
+        market,
+        predPosition: {
+          kind: 'pred' as const,
+          marketId: attachedPred.marketId,
+          isYes: attachedPred.isYes,
+          avgPx: attachedPred.avgPx,
+          contracts: attachedPred.contracts,
+          markPx: attachedPred.markPx ?? attachedPred.avgPx,
+          pnl: attachedPred.pnlUsd,
+          isOpen: true,
         },
       } : {}),
     }
@@ -97,7 +116,7 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
             </div>
             <div style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>Skin in the game required</div>
             <div style={{ fontSize: 13.5, color: C.secondary, marginTop: 6, lineHeight: '19px' }}>
-              You need an open Jupiter perp of at least ${MIN_POSITION_USD} to post.
+              You need at least ${MIN_POSITION_USD} in open Jupiter perps or prediction bets to post.
               <br />{walletAddress
                 ? <>Your open size: ${openNotionalUsd.toFixed(2)}</>
                 : 'Connect a Solana wallet so we can see your positions.'}
@@ -151,6 +170,29 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
                       {p.leverage.toFixed(1)}× {p.side}
                     </span>
                     <span style={{ fontSize: 12, color: C.secondary }}>${Math.round(p.sizeUsd).toLocaleString('en-US')}</span>
+                  </button>
+                )
+              })}
+              {livePreds.map((p) => {
+                const on = attachKey === p.pubkey
+                return (
+                  <button
+                    key={p.pubkey}
+                    onClick={() => setAttachKey(p.pubkey)}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 6, maxWidth: '100%',
+                      background: on ? 'rgba(255,255,255,0.12)' : 'transparent',
+                      border: `1px solid ${on ? '#fff6' : C.divider}`,
+                      borderRadius: 10, padding: '6px 10px', cursor: 'pointer', fontFamily: 'inherit',
+                    }}
+                  >
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: p.isYes ? '#15994E' : '#C93B44', flexShrink: 0 }}>
+                      {p.isYes ? 'Yes' : 'No'} {fmtCents(p.avgPx)}
+                    </span>
+                    <span style={{ fontSize: 12.5, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 200 }}>
+                      {p.title || p.eventTitle || p.marketId}
+                    </span>
+                    <span style={{ fontSize: 12, color: C.secondary, flexShrink: 0 }}>${Math.round(p.valueUsd || p.costUsd).toLocaleString('en-US')}</span>
                   </button>
                 )
               })}

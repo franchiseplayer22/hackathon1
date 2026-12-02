@@ -5,6 +5,7 @@ import { useComposerStore } from '@/stores/useComposerStore'
 import PostComposer from './PostComposer'
 import DesktopShell from './desktop/DesktopShell'
 import TradeSheet from './TradeSheet'
+import PredictSheet from './PredictSheet'
 
 const TABS = [
   { path: '/feed',          icon: Home,   label: 'Feed' },
@@ -24,6 +25,7 @@ export default function Shell() {
       {isDesktop ? <DesktopShell /> : <MobileShell />}
       {composerOpen && <PostComposer boardSlug={composerBoard} onClose={closeComposer} />}
       <TradeSheet />
+      <PredictSheet />
     </>
   )
 }
@@ -43,6 +45,7 @@ function MobileShell() {
         left: '50%',
         transform: 'translateX(-50%)',
         width: 'calc(100% - 32px)',
+        maxWidth: 430,
         display: 'flex',
         backgroundColor: 'rgba(22, 22, 26, 0.94)',
         backdropFilter: 'blur(20px)',

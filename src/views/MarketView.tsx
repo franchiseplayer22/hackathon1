@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Share2, TrendingUp } from 'lucide-react'
+import { ArrowLeft, Share2 } from 'lucide-react'
+import { VersionedTransaction } from '@solana/web3.js'
 import { C } from '@/constants/tokens'
 import type { Post } from '@/constants/models'
 import PostCard from '@/components/PostCard'
@@ -9,58 +10,43 @@ import ReplyComposer from '@/components/ReplyComposer'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { useVoteStore } from '@/stores/useVoteStore'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { usePositionStore } from '@/stores/usePositionStore'
+import { usePredictSheetStore } from '@/stores/usePredictSheetStore'
+import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import {
-  fetchMarketDetail,
-  fetchPriceHistoryPoints,
-  type MarketDetail,
-  type PricePoint,
-  type ChartInterval,
-} from '@/lib/polymarket'
+  buildClaim, buildClosePosition, executePredTx, fetchEvent, fetchMarket, fmtCents,
+  isJupMarketId, sendSignedToRpc, yesProbability,
+  type PredEvent, type PredMarket, type PredPosition,
+} from '@/lib/jupPredict'
 import { rankAndFilterPosts } from '@/lib/ranking'
 
-const INTERVALS: ChartInterval[] = ['1h', '6h', '1d', '1w', '1m', 'all']
-const INTERVAL_LABEL: Record<ChartInterval, string> = { live:'LIVE', '1h':'1H', '6h':'6H', '1d':'1D', '1w':'1W', '1m':'1M', all:'MAX' }
-
-function PriceChart({ points, color = '#00C805' }: { points: PricePoint[]; color?: string }) {
-  if (points.length < 2) return null
-  const W = 350, H = 80
-  const prices = points.map((pt) => pt.p)
-  const min = Math.min(...prices)
-  const max = Math.max(...prices)
-  const range = max - min || 0.01
-  const xs = points.map((_, i) => (i / (points.length - 1)) * W)
-  const ys = prices.map((p) => H - ((p - min) / range) * H)
-  const d = xs.map((x, i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(' ')
-  const fill = `${d} L${W},${H} L0,${H} Z`
-  const lastPct = Math.round(prices[prices.length - 1] * 100)
-
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} style={{ display: 'block' }}>
-      <defs>
-        <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity={0.3} />
-          <stop offset="100%" stopColor={color} stopOpacity={0.02} />
-        </linearGradient>
-      </defs>
-      <path d={fill} fill="url(#cg)" />
-      <path d={d} fill="none" stroke={color} strokeWidth={2} />
-    </svg>
-  )
-}
+const YES = '#15994E'
+const NO = '#C93B44'
+const GEIST = "'Geist', system-ui, sans-serif"
 
 type MarketTab = 'Feed' | 'Info'
 
+function fmtUsd(v: number): string {
+  const abs = Math.abs(v)
+  return `${v < 0 ? '-' : ''}$${abs >= 1000 ? Math.round(abs).toLocaleString('en-US') : abs.toFixed(2)}`
+}
+
+function fmtVol(v: number): string {
+  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`
+  if (v >= 1_000) return `$${(v / 1_000).toFixed(0)}k`
+  return `$${Math.round(v)}`
+}
+
 export default function MarketView() {
-  const { slug } = useParams<{ slug: string }>()
+  const { slug = '' } = useParams<{ slug: string }>()
   const navigate = useNavigate()
-  const [detail, setDetail] = useState<MarketDetail | null>(null)
-  const [pricePoints, setPricePoints] = useState<PricePoint[]>([] as PricePoint[])
-  const [interval, setInterval] = useState<ChartInterval>('1d')
+  const [market, setMarket] = useState<PredMarket | null>(null)
+  const [event, setEvent] = useState<PredEvent | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [tab, setTab] = useState<MarketTab>('Feed')
   const [sort, setSort] = useState<'hot' | 'new'>('hot')
   const [holdersOnly, setHoldersOnly] = useState(false)
   const [replyTarget, setReplyTarget] = useState<Post | null>(null)
-  const [loading, setLoading] = useState(true)
 
   const posts = useFeedStore((s) => s.posts)
   const fetchMarketPosts = useFeedStore((s) => s.fetchMarketPosts)
@@ -68,21 +54,28 @@ export default function MarketView() {
   const downvotes = useVoteStore((s) => s.downvotes)
   const loadVotes = useVoteStore((s) => s.loadVotes)
   const username = useAuthStore((s) => s.username)
+  const openBet = usePredictSheetStore((s) => s.open)
+  const predPositions = usePositionStore((s) => s.predPositions)
+  const myPositions = predPositions.filter((p) => p.marketId === slug && p.contracts > 0 && !p.claimed)
+
+  const isJup = isJupMarketId(slug)
+  const loading = isJup && !market && !loadError
 
   useEffect(() => {
-    if (!slug) return
-    setLoading(true)
-    fetchMarketDetail(slug)
-      .then((d) => { setDetail(d); setLoading(false) })
-      .catch(() => setLoading(false))
+    setMarket(null); setEvent(null); setLoadError(null)
     fetchMarketPosts([slug])
+    if (!isJup) return
+    const ctrl = new AbortController()
+    const load = () => fetchMarket(slug, ctrl.signal)
+      .then((m) => {
+        setMarket(m)
+        if (m.eventId) fetchEvent(m.eventId).then(setEvent).catch(() => {})
+      })
+      .catch((e) => { if (!ctrl.signal.aborted) setLoadError(e instanceof Error ? e.message : 'Market unavailable') })
+    load()
+    const id = setInterval(load, 15_000)
+    return () => { ctrl.abort(); clearInterval(id) }
   }, [slug])
-
-  useEffect(() => {
-    if (!slug || !detail) return
-    const tokenId = detail.submarkets?.[0]?.yesTokenId ?? slug
-    fetchPriceHistoryPoints(tokenId, interval).then((pts) => { if (pts) setPricePoints(pts) }).catch(() => {})
-  }, [slug, interval, detail])
 
   const marketPosts = useMemo(() =>
     posts.filter((p) => p.market?.slug === slug && !p.replyTo),
@@ -95,11 +88,15 @@ export default function MarketView() {
     if (keys.length) loadVotes(keys, username)
   }, [ranked.length])
 
-  const market = detail?.market
-  const prob = market?.leadingProbability ?? 0.5
-  const pct = Math.round(prob * 100)
-  const isResolved = !!market?.resolvedOutcome
-  const lineColor = isResolved ? C.secondary : prob >= 0.5 ? '#00C805' : '#EB2E2B'
+  const multi = !!event && event.markets.length > 1
+  const siblings = multi
+    ? [...event!.markets].filter((m) => m.status === 'open').sort((a, b) => yesProbability(b) - yesProbability(a))
+    : []
+  const title = event?.title || market?.title || slug
+  const outcomes = market?.outcomes ?? ['Yes', 'No']
+  const prob = market ? yesProbability(market) : 0.5
+  const resolved = market?.result
+  const open = market?.status === 'open'
 
   return (
     <div style={{ minHeight: '100%', backgroundColor: C.screen }}>
@@ -109,7 +106,7 @@ export default function MarketView() {
           <button onClick={() => navigate(-1)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}>
             <ArrowLeft size={22} color='#fff' />
           </button>
-          <span style={{ fontSize: 15, fontWeight: 600, color: '#fff', flex: 1 }} className="line-clamp-1">{market?.question ?? slug}</span>
+          <span style={{ fontSize: 15, fontWeight: 600, color: '#fff', flex: 1 }} className="line-clamp-1">{title}</span>
           <button onClick={() => navigator.share?.({ url: window.location.href }).catch(() => {})} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6 }}>
             <Share2 size={18} color={C.secondary} />
           </button>
@@ -122,46 +119,81 @@ export default function MarketView() {
         </div>
       ) : (
         <>
-          {/* Market header */}
-          <div style={{ padding: '16px 16px 12px' }}>
-            {market?.imageUrl && (
-              <img src={market.imageUrl} alt="" style={{ width: 48, height: 48, borderRadius: 10, objectFit: 'cover', marginBottom: 10 }} />
-            )}
-            <div style={{ fontSize: 16, fontWeight: 600, color: '#fff', lineHeight: '21px', marginBottom: 8 }}>
-              {market?.displayQuestion ?? market?.question}
-            </div>
-            {isResolved ? (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, backgroundColor: 'rgba(0,200,5,0.12)', borderRadius: 8, padding: '4px 10px', border: '1px solid rgba(0,200,5,0.3)' }}>
-                <span style={{ fontSize: 13, color: '#00C805', fontWeight: 600 }}>Resolved: {market?.resolvedOutcome}</span>
+          {market ? (
+            <div style={{ padding: '16px 16px 12px' }}>
+              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                {(market.imageUrl || event?.imageUrl) && (
+                  <img src={market.imageUrl || event?.imageUrl || ''} alt="" style={{ width: 48, height: 48, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }} />
+                )}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 16, fontWeight: 600, color: '#fff', lineHeight: '21px' }}>{title}</div>
+                  {multi && <div style={{ fontSize: 14, color: C.secondary, marginTop: 3 }}>{market.title}</div>}
+                </div>
               </div>
-            ) : (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 28, fontWeight: 800, color: lineColor }}>{pct}%</span>
-                <span style={{ fontSize: 14, color: C.secondary }}>{market?.outcomes?.[0] ?? 'Yes'}</span>
-              </div>
-            )}
-          </div>
 
-          {/* Price chart */}
-          {pricePoints.length > 1 && (
-            <div style={{ padding: '0 0 8px' }}>
-              <PriceChart points={pricePoints} color={lineColor} />
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 4, padding: '6px 16px 0' }}>
-                {INTERVALS.map((iv) => (
+              {resolved ? (
+                <div style={{ display: 'inline-flex', marginTop: 12, backgroundColor: 'rgba(0,200,5,0.12)', borderRadius: 8, padding: '4px 10px', border: '1px solid rgba(0,200,5,0.3)' }}>
+                  <span style={{ fontSize: 13, color: '#00C805', fontWeight: 600 }}>Resolved: {resolved === 'yes' ? outcomes[0] : outcomes[1]}</span>
+                </div>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 12 }}>
+                    <span style={{ fontSize: 28, fontWeight: 800, color: prob >= 0.5 ? YES : NO, fontFamily: GEIST }}>{Math.round(prob * 100)}%</span>
+                    <span style={{ fontSize: 14, color: C.secondary }}>chance {outcomes[0]}</span>
+                  </div>
+                  {open && (
+                    <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+                      {([true, false] as const).map((yes) => (
+                        <button
+                          key={String(yes)}
+                          onClick={() => openBet({ marketId: market.marketId, isYes: yes })}
+                          style={{
+                            flex: 1, height: 44, borderRadius: 12, border: 'none', cursor: 'pointer', fontFamily: 'inherit',
+                            background: yes ? YES : NO, color: '#fff', fontSize: 15, fontWeight: 700,
+                          }}
+                        >
+                          Buy {yes ? outcomes[0] : outcomes[1]} {fmtCents(yes ? market.buyYes : market.buyNo)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {myPositions.length > 0 && (
+                <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="trade-label">Your position</div>
+                  {myPositions.map((p) => <PositionRow key={p.pubkey} p={p} outcomes={outcomes} marketOpen={open} />)}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div style={{ padding: 16, fontSize: 13.5, color: C.secondary }}>
+              {loadError ?? 'This market isn’t on Jupiter Prediction. Older posts are shown below.'}
+            </div>
+          )}
+
+          {/* Other outcomes in the same event */}
+          {siblings.length > 1 && (
+            <div style={{ borderTop: `1px solid ${C.divider}`, padding: '8px 0' }}>
+              <div className="trade-label" style={{ padding: '6px 16px' }}>Outcomes</div>
+              {siblings.slice(0, 8).map((m) => {
+                const on = m.marketId === slug
+                return (
                   <button
-                    key={iv}
-                    onClick={() => setInterval(iv)}
+                    key={m.marketId}
+                    onClick={() => navigate(`/market/${m.marketId}`, { replace: true })}
+                    className="pressable"
                     style={{
-                      background: interval === iv ? 'rgba(255,255,255,0.12)' : 'transparent',
-                      border: 'none', borderRadius: 6, padding: '4px 8px',
-                      fontSize: 11.5, fontWeight: interval === iv ? 700 : 400,
-                      color: interval === iv ? '#fff' : C.secondary, cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '9px 16px',
+                      background: on ? 'rgba(255,255,255,0.05)' : 'none', border: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit',
                     }}
                   >
-                    {INTERVAL_LABEL[iv]}
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 14, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.title}</span>
+                    <span style={{ fontSize: 14, fontWeight: 700, color: '#fff', fontFamily: GEIST }}>{Math.round(yesProbability(m) * 100)}%</span>
                   </button>
-                ))}
-              </div>
+                )
+              })}
             </div>
           )}
 
@@ -196,33 +228,84 @@ export default function MarketView() {
             </>
           ) : (
             <div style={{ padding: 16 }}>
-              {detail?.description && (
-                <div style={{ fontSize: 14, color: C.secondary, lineHeight: '20px', marginBottom: 12 }}>{detail.description}</div>
-              )}
-              <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-                {detail?.volume != null && (
-                  <div>
-                    <div style={{ fontSize: 11.5, color: C.secondary }}>Volume</div>
-                    <div style={{ fontSize: 15, fontWeight: 600, color: '#fff' }}>
-                      ${(detail.volume / 1000).toFixed(0)}k
-                    </div>
-                  </div>
-                )}
-                {detail?.endDate && (
-                  <div>
-                    <div style={{ fontSize: 11.5, color: C.secondary }}>Ends</div>
-                    <div style={{ fontSize: 15, fontWeight: 600, color: '#fff' }}>
-                      {new Date(detail.endDate).toLocaleDateString()}
-                    </div>
-                  </div>
-                )}
+              <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', marginBottom: 14 }}>
+                {event && event.volumeUsd > 0 && <Stat label="Volume" value={fmtVol(event.volumeUsd)} />}
+                {market?.closeTime && <Stat label="Closes" value={new Date(market.closeTime * 1000).toLocaleDateString()} />}
+                {market?.provider && <Stat label="Source" value={market.provider[0].toUpperCase() + market.provider.slice(1)} />}
               </div>
+              {market?.rules && (
+                <div style={{ fontSize: 13.5, color: C.secondary, lineHeight: '20px', whiteSpace: 'pre-wrap' }}>{market.rules}</div>
+              )}
             </div>
           )}
         </>
       )}
 
       {replyTarget && <ReplyComposer parent={replyTarget} onClose={() => setReplyTarget(null)} />}
+    </div>
+  )
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div style={{ fontSize: 11.5, color: C.secondary }}>{label}</div>
+      <div style={{ fontSize: 15, fontWeight: 600, color: '#fff' }}>{value}</div>
+    </div>
+  )
+}
+
+/** One of the viewer's positions in this market, with sell (before resolution) or claim (after). */
+function PositionRow({ p, outcomes, marketOpen }: { p: PredPosition; outcomes: string[]; marketOpen: boolean }) {
+  const wallet = useActiveSolanaWallet()
+  const refresh = usePositionStore((s) => s.refresh)
+  const [state, setState] = useState<{ kind: 'idle' | 'busy' | 'done' | 'error'; msg?: string }>({ kind: 'idle' })
+  const side = p.isYes ? outcomes[0] : outcomes[1]
+  const action = p.claimable ? 'claim' : marketOpen ? 'sell' : null
+
+  async function run() {
+    if (!wallet || !action || state.kind === 'busy') return
+    setState({ kind: 'busy' })
+    try {
+      if (action === 'claim') {
+        const built = await buildClaim(p.pubkey, wallet.address)
+        const signed = await wallet.signTransaction(VersionedTransaction.deserialize(Buffer.from(built.transaction, 'base64')))
+        await sendSignedToRpc(signed.serialize())
+      } else {
+        const built = await buildClosePosition(p.pubkey, wallet.address)
+        const signed = await wallet.signTransaction(VersionedTransaction.deserialize(Buffer.from(built.transaction, 'base64')))
+        await executePredTx(Buffer.from(signed.serialize()).toString('base64'), built.context)
+      }
+      setState({ kind: 'done', msg: action === 'claim' ? 'Claimed' : 'Sold' })
+      setTimeout(() => refresh(wallet.address), 4_000)
+    } catch (e) {
+      setState({ kind: 'error', msg: e instanceof Error ? e.message : 'Failed' })
+    }
+  }
+
+  return (
+    <div style={{ padding: '10px 12px', borderRadius: 12, background: '#0B0B0E', border: `1px solid ${C.divider}` }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontFamily: GEIST, color: '#EDEDF0' }}>
+          <span style={{ fontWeight: 700, color: p.isYes ? YES : NO }}>{side}</span>
+          {' · '}{p.contracts.toFixed(2)} @ {fmtCents(p.avgPx)}
+          <div style={{ fontSize: 12.5, color: C.secondary, marginTop: 2 }}>
+            Value {fmtUsd(p.valueUsd)} · <span style={{ color: p.pnlUsd >= 0 ? '#00C805' : '#EB2E2B' }}>{p.pnlUsd >= 0 ? '+' : ''}{fmtUsd(p.pnlUsd)}</span>
+          </div>
+        </div>
+        {action && state.kind !== 'done' && (
+          <button
+            onClick={run}
+            disabled={state.kind === 'busy'}
+            className="trade-chip on"
+            style={{ height: 32, padding: '0 14px' }}
+          >
+            {state.kind === 'busy' ? '…' : action === 'claim' ? `Claim ${fmtUsd(p.payoutUsd || p.contracts)}` : 'Sell'}
+          </button>
+        )}
+        {state.kind === 'done' && <span style={{ fontSize: 12.5, color: '#00C805', fontWeight: 600 }}>{state.msg}</span>}
+      </div>
+      {state.kind === 'error' && <div style={{ fontSize: 12, color: NO, marginTop: 6 }}>{state.msg}</div>}
     </div>
   )
 }

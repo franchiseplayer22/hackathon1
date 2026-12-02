@@ -9,6 +9,8 @@ interface ImportMetaEnv {
   readonly VITE_POLY_PROXY_URL: string
   readonly VITE_HL_BUILDER_ADDRESS: string
   readonly VITE_POLYGON_RPC_URL: string
+  readonly VITE_JUP_API_KEY?: string
+  readonly VITE_SOLANA_RPC_URL?: string
 }
 
 interface ImportMeta {
