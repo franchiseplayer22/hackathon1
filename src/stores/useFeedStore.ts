@@ -395,7 +395,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       const injectedMockPosts: Post[] = MOCK_POSTS
         .map(({ polymarketSlug: _slug, ...p }) => ({
           ...p,
-          hasPosition: Boolean(p.pnl != null || p.jupPosition),
+          hasPosition: Boolean(p.hasPosition || p.pnl != null || p.jupPosition),
           platAwardedAt: p.platinum ? p.createdAt : undefined,
         }))
 
@@ -409,7 +409,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       // Fall back to mock data if Supabase fails
       const posts: Post[] = MOCK_POSTS.map(({ polymarketSlug: _slug, ...p }) => ({
         ...p,
-        hasPosition: Boolean(p.pnl != null || p.jupPosition),
+        hasPosition: Boolean(p.hasPosition || p.pnl != null || p.jupPosition),
         platAwardedAt: p.platinum ? p.createdAt : undefined,
       }))
       set({ threads: MOCK_THREADS, posts, loading: false })

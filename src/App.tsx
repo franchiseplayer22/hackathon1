@@ -1,5 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { usePrivy } from '@privy-io/react-auth'
+import { useSolanaWallets } from '@privy-io/react-auth/solana'
+import { usePositionStore } from '@/stores/usePositionStore'
 import { useEffect } from 'react'
 import { useAuthStore } from '@/stores/useAuthStore'
 import Shell from '@/components/Shell'
@@ -30,10 +32,34 @@ function AuthSync() {
   return null
 }
 
+const POSITION_POLL_MS = 30_000
+
+/** Keeps the viewer's Jupiter Perps positions fresh for the posting gate. */
+function PositionSync() {
+  const { authenticated } = usePrivy()
+  const { wallets } = useSolanaWallets()
+  const refresh = usePositionStore((s) => s.refresh)
+  const clear = usePositionStore((s) => s.clear)
+  // Prefer an external wallet (Phantom, etc.) — that's where degens actually trade.
+  const address = (wallets.find((w) => w.walletClientType !== 'privy') ?? wallets[0])?.address ?? null
+
+  useEffect(() => {
+    if (!authenticated || !address) { clear(); return }
+    refresh(address)
+    const id = setInterval(() => refresh(address), POSITION_POLL_MS)
+    const onFocus = () => refresh(address)
+    window.addEventListener('focus', onFocus)
+    return () => { clearInterval(id); window.removeEventListener('focus', onFocus) }
+  }, [authenticated, address])
+
+  return null
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <AuthSync />
+      <PositionSync />
       <Routes>
         <Route path="/login" element={<LoginView />} />
         <Route path="/" element={<Shell />}>

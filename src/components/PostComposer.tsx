@@ -24,7 +24,13 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
   const username = useAuthStore((s) => s.username)
   const addPost = useFeedStore((s) => s.addPost)
   const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
+  const positions = usePositionStore((s) => s.positions)
+  const walletAddress = usePositionStore((s) => s.walletAddress)
   const unlocked = canPost(openNotionalUsd)
+  const sortedPositions = [...positions].sort((a, b) => b.sizeUsd - a.sizeUsd)
+  // Attach the biggest position by default; null = keep it in the background.
+  const [attachKey, setAttachKey] = useState<string | null>(sortedPositions[0]?.pubkey ?? null)
+  const attached = sortedPositions.find((p) => p.pubkey === attachKey) ?? null
   const ready = unlocked && !!username && body.trim().length > 0 && !submitting
 
   async function handleSubmit() {
@@ -40,6 +46,19 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
       replyCount: 0,
       repostCount: 0,
       hasPosition: true,
+      ...(attached ? {
+        pnl: attached.pnlUsd,
+        jupPosition: {
+          coin: attached.coin,
+          side: attached.side,
+          leverage: Math.round(attached.leverage * 10) / 10,
+          entryPx: attached.entryPx,
+          sz: attached.entryPx > 0 ? attached.sizeUsd / attached.entryPx : 0,
+          pnl: attached.pnlUsd,
+          isOpen: true,
+          liqPx: attached.liqPx ?? undefined,
+        },
+      } : {}),
     }
     await addPost(post)
     setSubmitting(false)
@@ -79,7 +98,9 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
             <div style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>Skin in the game required</div>
             <div style={{ fontSize: 13.5, color: C.secondary, marginTop: 6, lineHeight: '19px' }}>
               You need an open Jupiter perp of at least ${MIN_POSITION_USD} to post.
-              <br />Your open size: ${openNotionalUsd.toFixed(2)}
+              <br />{walletAddress
+                ? <>Your open size: ${openNotionalUsd.toFixed(2)}</>
+                : 'Connect a Solana wallet so we can see your positions.'}
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button onClick={() => goTrade('long')} className="pill-btn pill-long">Long SOL</button>
@@ -107,6 +128,43 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
                   {b.title}
                 </button>
               ))}
+            </div>
+
+            {/* Position attach */}
+            <div style={{ fontSize: 11.5, color: C.secondary, textTransform: 'uppercase', letterSpacing: 1, margin: '4px 0 6px' }}>Attach position</div>
+            <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
+              {sortedPositions.map((p) => {
+                const on = attachKey === p.pubkey
+                return (
+                  <button
+                    key={p.pubkey}
+                    onClick={() => setAttachKey(p.pubkey)}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      background: on ? 'rgba(255,255,255,0.12)' : 'transparent',
+                      border: `1px solid ${on ? '#fff6' : C.divider}`,
+                      borderRadius: 10, padding: '6px 10px', cursor: 'pointer', fontFamily: 'inherit',
+                    }}
+                  >
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: '#fff' }}>{p.coin}</span>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: p.side === 'long' ? '#00C805' : '#EB2E2B' }}>
+                      {p.leverage.toFixed(1)}× {p.side}
+                    </span>
+                    <span style={{ fontSize: 12, color: C.secondary }}>${Math.round(p.sizeUsd).toLocaleString('en-US')}</span>
+                  </button>
+                )
+              })}
+              <button
+                onClick={() => setAttachKey(null)}
+                style={{
+                  background: attachKey === null ? 'rgba(255,255,255,0.12)' : 'transparent',
+                  border: `1px solid ${attachKey === null ? '#fff6' : C.divider}`,
+                  borderRadius: 10, padding: '6px 10px', cursor: 'pointer',
+                  fontSize: 12.5, color: attachKey === null ? '#fff' : C.secondary, fontFamily: 'inherit',
+                }}
+              >
+                Keep in background
+              </button>
             </div>
 
             <textarea
