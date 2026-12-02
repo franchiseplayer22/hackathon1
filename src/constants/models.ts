@@ -59,7 +59,7 @@ export interface Post {
   showOnProfile?: boolean
   market?: MarketRef
   topReply?: TopReply
-  hlPosition?: {
+  jupPosition?: {
     coin: string
     side: 'long' | 'short'
     leverage: number
@@ -68,6 +68,7 @@ export interface Post {
     pnl: number
     isOpen: boolean
     closedPx?: number
+    liqPx?: number
   }
 }
 

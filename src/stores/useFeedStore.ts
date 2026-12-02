@@ -55,30 +55,7 @@ function normalizePostBoardSlug(rawSlug: string | undefined, market?: Post['mark
   return 'misc'
 }
 
-const HIDDEN_POST_NOS = new Set<number>([4609, 4476])
-
-// Directional bet receipts for legacy seeded market posts that pre-dated position columns
-const SEEDED_BET_ENRICHMENTS: Record<
-  number,
-  { calledSide: string; calledAt: number; pnl: number; calledShares?: number; threadSlug?: string }
-> = {
-  4473: { calledSide: 'Yes', calledAt: 0.46, pnl: 1890,   calledShares: 3000 },
-  4490: { calledSide: 'No',  calledAt: 0.64, pnl: 3120,   calledShares: 4000 },
-  4521: { calledSide: 'Yes', calledAt: 0.68, pnl: 1100,   calledShares: 1600, threadSlug: 'macro' },
-  4534: { calledSide: 'Yes', calledAt: 0.68, pnl: 1280,   calledShares: 1800 },
-  4555: { calledSide: 'Yes', calledAt: 0.41, pnl: 520,    calledShares: 1200 },
-  4595: { calledSide: 'Yes', calledAt: 0.61, pnl: 660,    calledShares: 1400 },
-  4487: { calledSide: 'Yes', calledAt: 0.79, pnl: 940,    calledShares: 1100 },
-  4480: { calledSide: 'No',  calledAt: 0.78, pnl: 1650,   calledShares: 2000 },
-  4510: { calledSide: 'No',  calledAt: 0.62, pnl: 710,    calledShares: 1100 },
-  4620: { calledSide: 'Yes', calledAt: 0.14, pnl: -620,   calledShares: 4500 },
-  4668: { calledSide: 'Yes', calledAt: 0.52, pnl: 2200,   calledShares: 3800 },
-  4694: { calledSide: 'No',  calledAt: 0.19, pnl: 820,    calledShares: 2200, threadSlug: 'macro' },
-  4715: { calledSide: 'No',  calledAt: 0.58, pnl: -380,   calledShares: 1500 },
-  4740: { calledSide: 'Yes', calledAt: 0.68, pnl: -820,   calledShares: 1600 },
-  4748: { calledSide: 'Yes', calledAt: 0.81, pnl: -440,   calledShares: 1200 },
-  4756: { calledSide: 'Yes', calledAt: 0.68, pnl: -4100,  calledShares: 3500 },
-}
+const HIDDEN_POST_NOS = new Set<number>([])
 
 // Minimum resolved bet counts for seeded bettors (so Skin/Sharp/Oracle/Cooked display accurately)
 const SEEDED_RESOLVED_FLOOR: Record<string, number> = {
@@ -106,7 +83,7 @@ function buildTierStatsFromPosts(posts: Post[]): Record<string, UserTierStats> {
     if (typeof p.pnl === 'number' && Number.isFinite(p.pnl)) {
       cur.netPnl += p.pnl
     }
-    if (p.platinum || p.market?.resolvedOutcome) {
+    if (p.platinum || (p.jupPosition && !p.jupPosition.isOpen)) {
       cur.resolvedCount = Math.max(cur.resolvedCount, 1)
     }
     map[key] = cur
@@ -114,66 +91,28 @@ function buildTierStatsFromPosts(posts: Post[]): Record<string, UserTierStats> {
   return map
 }
 
-const GRANDMA_WSB_BODY =
-  '>grandma asks what bitcoin is over turkey\n' +
-  '>dad launches into a 20 min lecture about "macro liquidity"\n' +
-  '>grandma: "so it\'s not real money"\n' +
-  '>me sitting on $40k of 42¢ Yes shares under the table: "pass the gravy"\n' +
-  'Not selling a single contract until 100k prints. See you in Valhalla or behind the Wendy\'s.'
-
 const MOCK_POSTS: RawPost[] = [
-  // 1 — normal BTC up
-  { no: 4473, threadSlug: 'crypto',   posterId: 'wQ1a', createdAt: '2026-11-25T20:00:00Z', body: 'btc dip before year end is priced in', replyCount: 7, repostCount: 1, platinum: false, calledSide: 'Yes', calledAt: 0.46, pnl: 1890, calledShares: 3000, polymarketSlug: 'what-price-will-bitcoin-hit-before-2027' },
-  // 2 — normal ETH up
-  { no: 4490, threadSlug: 'crypto',   posterId: 'mR4t', createdAt: '2026-11-25T19:00:00Z', body: 'eth is cooked. sub 1300 by december.', replyCount: 44, repostCount: 9, platinum: false, calledSide: 'No', calledAt: 0.64, pnl: 3120, calledShares: 4000, polymarketSlug: 'what-price-will-ethereum-hit-in-2025' },
-  // 3 — live loss Solana
-  { no: 4740, threadSlug: 'crypto',   posterId: 'rX7p', createdAt: '2026-11-25T18:00:00Z', body: 'solana was supposed to flip eth this cycle. still think it happens. just not yet.', replyCount: 29, repostCount: 5, platinum: false, calledSide: 'Yes', calledAt: 0.68, pnl: -820, calledShares: 1600, polymarketSlug: 'what-price-will-solana-hit-before-2027' },
-  // 4 — normal BTC up (cV1x adding to position)
-  { no: 4668, threadSlug: 'crypto',   posterId: 'cV1x', createdAt: '2026-11-25T17:00:00Z', body: 'added more here. this is the last time you see sub 150k.', replyCount: 88, repostCount: 31, platinum: false, calledSide: 'Yes', calledAt: 0.52, pnl: 2200, calledShares: 3800, polymarketSlug: 'what-price-will-bitcoin-hit-before-2027' },
-  // 6 — normal Fed cut
-  { no: 4480, threadSlug: 'macro',    posterId: 'bK5q', createdAt: '2026-11-25T15:00:00Z', body: 'fed has no choice. another cut is coming.', replyCount: 88, repostCount: 22, platinum: false, calledSide: 'No', calledAt: 0.78, pnl: 1650, calledShares: 2000, polymarketSlug: 'fed-rate-cut-by' },
-  // 7 — live loss ETH slightly down
-  { no: 4715, threadSlug: 'crypto',   posterId: 'nF3r', createdAt: '2026-11-25T14:00:00Z', body: 'eth holders ngmi this cycle. sub 1200 by q1.', replyCount: 338, repostCount: 91, platinum: false, calledSide: 'No', calledAt: 0.58, pnl: -380, calledShares: 1500, polymarketSlug: 'what-price-will-ethereum-hit-in-2025' },
-  // 8 — normal Election
-  { no: 4487, threadSlug: 'politics', posterId: 'wd2q', createdAt: '2026-11-25T13:00:00Z', body: '>everyone said it was impossible\n>here we are\ngm', replyCount: 44, repostCount: 11, platinum: false, calledSide: 'Yes', calledAt: 0.79, pnl: 940, calledShares: 1100, polymarketSlug: 'presidential-election-winner-2024' },
-  // 9 — normal Chiefs SB
-  { no: 4595, threadSlug: 'sports',   posterId: 'k5Rp', createdAt: '2026-11-25T12:00:00Z', body: 'chiefs are going to the super bowl again. not a question.', replyCount: 23, repostCount: 4, platinum: false, calledSide: 'Yes', calledAt: 0.61, pnl: 660, calledShares: 1400, polymarketSlug: 'super-bowl-champion-2026-731' },
-  // 10 — BIG RED BTC -112K (viral loss, not chrome)
-  { no: 4710, threadSlug: 'crypto',   posterId: 'nF3r', createdAt: '2026-11-25T11:00:00Z', body: 'averaged down on no five times. prayed. lost $112k. still think i was right on the fundamentals.', replyCount: 503, repostCount: 144, platinum: false, pnl: -112_000, calledAt: 0.71, calledShares: 2800, calledSide: 'No', polymarketSlug: 'what-price-will-bitcoin-hit-before-2027' },
-  // 11 — live loss Nvidia
-  { no: 4620, threadSlug: 'macro',    posterId: 'dK2m', createdAt: '2026-11-25T10:00:00Z', body: 'nvidia transition is basically done at this point', replyCount: 61, repostCount: 14, platinum: false, calledSide: 'Yes', calledAt: 0.14, pnl: -620, calledShares: 4500, polymarketSlug: 'new-nvidia-ceo-named-by-december-31-2026' },
-  // 12 — normal OpenAI GPT-5 No
-  { no: 4694, threadSlug: 'macro',    posterId: 'jM9q', createdAt: '2026-11-25T09:00:00Z', body: 'gpt-5 no is the trade of the year. they are not shipping.', replyCount: 29, repostCount: 8, platinum: false, calledSide: 'No', calledAt: 0.19, pnl: 820, calledShares: 2200, polymarketSlug: 'will-openai-release-gpt-5-in-2024' },
-  // 13 — normal Anthropic AI model
-  { no: 4521, threadSlug: 'macro',    posterId: 'rX7p', createdAt: '2026-11-25T08:00:00Z', body: "everyone's sleeping on claude. not for long.", replyCount: 3, repostCount: 0, platinum: false, calledSide: 'Yes', calledAt: 0.68, pnl: 1100, calledShares: 1600, polymarketSlug: 'which-company-has-best-ai-model-end-of-2026' },
-  // 14 — CHROME Senate +142K
-  { no: 4681, threadSlug: 'politics', posterId: 'jM9q', createdAt: '2026-11-24T22:00:00Z', body: 'you can always tell the difference between someone who trades and someone who just opines. one of them is accounting for tail risk.', replyCount: 67, repostCount: 19, platinum: true, pnl: 142_000, calledAt: 0.22, calledShares: 4200, calledSide: 'Yes', polymarketSlug: 'of-republican-senate-seats-after-election' },
-  // 15 — normal Netanyahu
-  { no: 4510, threadSlug: 'politics', posterId: 'y8Hm', createdAt: '2026-11-24T20:00:00Z', body: 'netanyahu is not going anywhere', replyCount: 33, repostCount: 7, platinum: false, calledSide: 'No', calledAt: 0.62, pnl: 710, calledShares: 1100, polymarketSlug: 'netanyahu-out-before-2027' },
-  // 16 — live loss Senate
-  { no: 4748, threadSlug: 'politics', posterId: 'bK5q', createdAt: '2026-11-24T18:00:00Z', body: 'senate race looking tighter than i expected. still holding.', replyCount: 14, repostCount: 2, platinum: false, calledSide: 'Yes', calledAt: 0.81, pnl: -440, calledShares: 1200, polymarketSlug: 'of-republican-senate-seats-after-election' },
-  // 17 — normal Chiefs SB
-  { no: 4534, threadSlug: 'sports',   posterId: 'bK5q', createdAt: '2026-11-24T16:00:00Z', body: '>chiefs cover again\n>as expected\nnever fade mahomes on thanksgiving', replyCount: 19, repostCount: 4, platinum: false, calledSide: 'Yes', calledAt: 0.68, pnl: 1280, calledShares: 1800, polymarketSlug: 'super-bowl-champion-2026-731' },
-  // 18 — normal Iran ceasefire
-  { no: 4555, threadSlug: 'politics', posterId: 'wd2q', createdAt: '2026-11-24T14:00:00Z', body: 'iran market is way underpriced', replyCount: 19, repostCount: 4, platinum: false, calledSide: 'Yes', calledAt: 0.41, pnl: 520, calledShares: 1200, polymarketSlug: 'israel-x-iran-ceasefire-continues-throughptptpt-20260716224448963' },
-  // 19 — BIG RED REKT Chiefs -4K
-  { no: 4756, threadSlug: 'sports',   posterId: 'dK2m', createdAt: '2026-11-24T12:00:00Z', body: '>put 4k on the chiefs to cover\n>they win by 1\nnfl is rigged', replyCount: 61, repostCount: 18, platinum: false, polymarketSlug: 'will-the-chiefs-cover-the-spread-in-week-12-20261125' },
-  // ── HL Perp posts ──────────────────────────────────────────────────────────
-  { no: 9001, threadSlug: 'crypto', posterId: 'franklinrex', createdAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(), body: 'btc breaking out of this wedge cleanly. targeting 115k this cycle, macro tailwinds are real rn', replyCount: 7, repostCount: 2, upvotes: 24, hasPosition: true, hlPosition: { coin: 'BTC', side: 'long', leverage: 10, entryPx: 94820, sz: 0.042, pnl: 312.44, isOpen: true } },
-  { no: 9002, threadSlug: 'crypto', posterId: 'mireille_x', createdAt: new Date(Date.now() - 52 * 60 * 1000).toISOString(), body: 'eth feels heavy rn. everyone expects the flippening but on-chain flows are not confirming. fading the narrative', replyCount: 14, repostCount: 5, upvotes: 31, hasPosition: true, hlPosition: { coin: 'ETH', side: 'short', leverage: 5, entryPx: 3410, sz: -1.8, pnl: 144.00, isOpen: true } },
-  { no: 9003, threadSlug: 'crypto', posterId: 'solviking', createdAt: new Date(Date.now() - 110 * 60 * 1000).toISOString(), body: 'closed my sol long from earlier, took +1840 off the table. still think we see 400 eoy but gonna wait for the retrace', replyCount: 22, repostCount: 11, upvotes: 88, hasPosition: true, pnl: 1840, hlPosition: { coin: 'SOL', side: 'long', leverage: 8, entryPx: 182.40, sz: 12.5, pnl: 1840.00, isOpen: false, closedPx: 329.60 } },
-  { no: 9004, threadSlug: 'crypto', posterId: 'hypemaxxoor', createdAt: new Date(Date.now() - 180 * 60 * 1000).toISOString(), body: 'hype perp printing rn. team is based, fees are real, fundamentals actually there for once lmao', replyCount: 9, repostCount: 3, upvotes: 17, hasPosition: true, hlPosition: { coin: 'HYPE', side: 'long', leverage: 3, entryPx: 28.14, sz: 22.0, pnl: 44.00, isOpen: true } },
-  // ── Sports Showcase posts (Moneyline, Spread, Total, Player Props, UFC, Soccer, Futures, Resolved) ──
-  { no: 9101, threadSlug: 'sports', posterId: 'sharpkelce', createdAt: new Date(Date.now() - 18 * 60 * 1000).toISOString(), body: 'mahomes at home in december is literally free money. bills secondary is banged up and cant cover the middle of the field', replyCount: 31, repostCount: 6, upvotes: 49, hasPosition: true, calledSide: 'Chiefs', calledAt: 0.48, calledShares: 1200, pnl: 350, polymarketSlug: 'nfl-chiefs-vs-bills-moneyline' },
-  { no: 9102, threadSlug: 'sports', posterId: 'lukamagic77', createdAt: new Date(Date.now() - 34 * 60 * 1000).toISOString(), body: 'luka averaging 36 against phoenix over his last 7. he takes this matchup personally every single time, hammering the over', replyCount: 19, repostCount: 4, upvotes: 38, hasPosition: true, calledSide: 'Over 31.5', calledAt: 0.51, calledShares: 850, pnl: 283, polymarketSlug: 'nba-prop-luka-doncic-points-31-5' },
-  { no: 9103, threadSlug: 'sports', posterId: 'bostonfade', createdAt: new Date(Date.now() - 48 * 60 * 1000).toISOString(), body: 'celtics shooting 4 for 22 from three in the first half is disgusting. still think they go on an 18-4 run in Q3 and cover', replyCount: 42, repostCount: 8, upvotes: 27, hasPosition: true, calledSide: 'Celtics -6.5', calledAt: 0.54, calledShares: 1500, pnl: -417, polymarketSlug: 'nba-spread-celtics-knicks-6-5' },
-  { no: 9104, threadSlug: 'sports', posterId: 'overlord99', createdAt: new Date(Date.now() - 65 * 60 * 1000).toISOString(), body: 'lamar vs burrow in clear weather with two bottom-10 pass defenses. this game is clearing 60 easy', replyCount: 15, repostCount: 3, upvotes: 34, hasPosition: true, calledSide: 'Over 50.5', calledAt: 0.52, calledShares: 2100, pnl: 767, polymarketSlug: 'nfl-total-ravens-bengals-50-5' },
-  { no: 9105, threadSlug: 'sports', posterId: 'phillyspecial', createdAt: new Date(Date.now() - 82 * 60 * 1000).toISOString(), body: 'eagles inside the 5 are just handing it to saquon. easiest anytime TD sweat on the entire slate', replyCount: 11, repostCount: 2, upvotes: 22, hasPosition: true, calledSide: 'Yes', calledAt: 0.56, calledShares: 600, pnl: 193, polymarketSlug: 'nfl-prop-saquon-barkley-anytime-td' },
-  { no: 9106, threadSlug: 'sports', posterId: 'octagonedge', createdAt: new Date(Date.now() - 95 * 60 * 1000).toISOString(), body: 'volk chin is not surviving topuria pocket boxing twice. line should be -350 honestly', replyCount: 28, repostCount: 5, upvotes: 41, hasPosition: true, calledSide: 'Topuria', calledAt: 0.58, calledShares: 2500, pnl: 646, polymarketSlug: 'ufc-312-topuria-vs-volkanovski-2' },
-  { no: 9107, threadSlug: 'sports', posterId: 'kopite_fc', createdAt: new Date(Date.now() - 125 * 60 * 1000).toISOString(), body: 'liverpool transition pace is gonna cook arsenal high line on the counter. salah goal + assist incoming', replyCount: 23, repostCount: 4, upvotes: 29, hasPosition: true, calledSide: 'Liverpool', calledAt: 0.49, calledShares: 950, pnl: 136, polymarketSlug: 'epl-arsenal-vs-liverpool-winner' },
-  { no: 9108, threadSlug: 'sports', posterId: 'splashbro30', createdAt: new Date(Date.now() - 150 * 60 * 1000).toISOString(), body: 'steph hit 7 threes by the third quarter. easiest 10k prop print of the season', replyCount: 54, repostCount: 14, upvotes: 96, platinum: true, hasPosition: true, calledSide: 'Over 4.5', calledAt: 0.34, calledShares: 5200, pnl: 10094, polymarketSlug: 'nba-prop-steph-curry-threes-4-5' },
-  { no: 9109, threadSlug: 'sports', posterId: 'dallasrekt', createdAt: new Date(Date.now() - 195 * 60 * 1000).toISOString(), body: 'never betting on dallas again. up 10 in the 4th and still found a way to blow the cover', replyCount: 68, repostCount: 19, upvotes: 73, hasPosition: true, calledSide: 'Cowboys -3.5', calledAt: 0.55, calledShares: 3200, pnl: -3200, polymarketSlug: 'nfl-spread-cowboys-eagles-3-5' },
-  { no: 9110, threadSlug: 'sports', posterId: 'thunderup', createdAt: new Date(Date.now() - 220 * 60 * 1000).toISOString(), body: 'okc is +12 net rating with chet barely back. 31c is still dirt cheap for the best defense in basketball', replyCount: 17, repostCount: 3, upvotes: 33, hasPosition: true, calledSide: 'Yes', calledAt: 0.19, calledShares: 1800, pnl: 1137, polymarketSlug: 'nba-futures-okc-thunder-championship-2026' },
+  // ── Jupiter Perp posts ────────────────────────────────────────────────────
+  { no: 9001, threadSlug: 'crypto', posterId: 'solviking',   createdAt: new Date(Date.now() - 110 * 60 * 1000).toISOString(), body: 'closed my sol long from earlier, took +1840 off the table. still think we see 400 eoy but gonna wait for the retrace', replyCount: 22, repostCount: 11, upvotes: 88, hasPosition: true, pnl: 1840,    jupPosition: { coin: 'SOL', side: 'long',  leverage: 8,  entryPx: 182.40,  sz: 12.5,  pnl: 1840,    isOpen: false, closedPx: 329.60 } },
+  { no: 9002, threadSlug: 'crypto', posterId: 'mireille_x',  createdAt: new Date(Date.now() -  52 * 60 * 1000).toISOString(), body: 'eth feels heavy rn. everyone expects the flippening but on-chain flows are not confirming. fading the narrative',      replyCount: 14, repostCount: 5,  upvotes: 31, hasPosition: true, pnl: 3149,    jupPosition: { coin: 'ETH', side: 'short', leverage: 5,  entryPx: 3410.00, sz: 1.8,   pnl: 3149,    isOpen: true } },
+  { no: 9003, threadSlug: 'crypto', posterId: 'franklinrex', createdAt: new Date(Date.now() -  25 * 60 * 1000).toISOString(), body: 'btc breaking out of this wedge cleanly. targeting 115k this cycle, macro tailwinds are real rn',                          replyCount: 7,  repostCount: 2,  upvotes: 24, hasPosition: true, pnl: 312,     jupPosition: { coin: 'BTC', side: 'long',  leverage: 10, entryPx: 94820,   sz: 0.042, pnl: 312.44,  isOpen: true } },
+  { no: 9004, threadSlug: 'crypto', posterId: 'chromesol',   createdAt: new Date(Date.now() - 240 * 60 * 1000).toISOString(), body: 'this sol trade has been in the making since 95. stayed patient, managed the size right, now its printing.',              replyCount: 94, repostCount: 33, upvotes: 221, hasPosition: true, pnl: 14_200, platinum: true, jupPosition: { coin: 'SOL', side: 'long',  leverage: 15, entryPx: 95.20,   sz: 85.0,  pnl: 14_200,  isOpen: false, closedPx: 262.40 } },
+  { no: 9005, threadSlug: 'crypto', posterId: 'rektmax',     createdAt: new Date(Date.now() - 320 * 60 * 1000).toISOString(), body: '>levered 20x on btc at 102k\n>instantly liquidated\ni hate this market so much',                                        replyCount: 68, repostCount: 19, upvotes: 73,  hasPosition: true, pnl: -8400,   jupPosition: { coin: 'BTC', side: 'long',  leverage: 20, entryPx: 102_400, sz: 0.5,   pnl: -8_400,  isOpen: false, closedPx: 85_600 } },
+  { no: 9006, threadSlug: 'crypto', posterId: 'bearmode69',  createdAt: new Date(Date.now() -  75 * 60 * 1000).toISOString(), body: 'sol is overextended. smart money rotating out. this is a double top.',                                                    replyCount: 11, repostCount: 2,  upvotes: 22,  hasPosition: true,              jupPosition: { coin: 'SOL', side: 'short', leverage: 3,  entryPx: 198.40,  sz: 20.0,  pnl: -284,    isOpen: true } },
+  { no: 9007, threadSlug: 'crypto', posterId: 'solana_ape',  createdAt: new Date(Date.now() - 160 * 60 * 1000).toISOString(), body: 'jup aggregator doing insane volume rn. defi on solana is actually usable. still long sol',                               replyCount: 18, repostCount: 4,  upvotes: 41,  hasPosition: true,              jupPosition: { coin: 'SOL', side: 'long',  leverage: 5,  entryPx: 157.60,  sz: 30.0,  pnl: 1218,    isOpen: true } },
+  { no: 9008, threadSlug: 'crypto', posterId: 'ethbull69',   createdAt: new Date(Date.now() - 400 * 60 * 1000).toISOString(), body: 'closed my eth long. took profit. will re-enter after the retrace to 2800',                                              replyCount: 9,  repostCount: 1,  upvotes: 17,  hasPosition: true, pnl: 2140,    jupPosition: { coin: 'ETH', side: 'long',  leverage: 7,  entryPx: 2680,    sz: 2.1,   pnl: 2140,    isOpen: false, closedPx: 3700 } },
+  // ── Pure text posts across boards ────────────────────────────────────────
+  { no: 9020, threadSlug: 'crypto',   posterId: 'bonkmaxi',      createdAt: new Date(Date.now() - 130 * 60 * 1000).toISOString(), body: 'solana ecosystem is on fire rn. jup is aggregating more volume than most cexes. defi is back',                      replyCount: 8,  repostCount: 2,  upvotes: 14 },
+  { no: 9021, threadSlug: 'crypto',   posterId: 'cV1x',          createdAt: new Date(Date.now() - 290 * 60 * 1000).toISOString(), body: 'added more here. this is the last time you see sub 100k. macro tailwinds are aligned',                              replyCount: 88, repostCount: 31, upvotes: 144 },
+  { no: 9030, threadSlug: 'sports',   posterId: 'sharpkelce',    createdAt: new Date(Date.now() -  18 * 60 * 1000).toISOString(), body: 'mahomes at home in december is literally free money. bills secondary is banged up and cant cover the middle of the field', replyCount: 31, repostCount: 6, upvotes: 49 },
+  { no: 9031, threadSlug: 'sports',   posterId: 'bostonfade',    createdAt: new Date(Date.now() -  48 * 60 * 1000).toISOString(), body: 'celtics need to wake up. shooting 4 for 22 from three in the first half is disgusting. still think they go on an 18-4 run in Q3', replyCount: 42, repostCount: 8, upvotes: 27 },
+  { no: 9032, threadSlug: 'sports',   posterId: 'kopite_fc',     createdAt: new Date(Date.now() - 125 * 60 * 1000).toISOString(), body: 'liverpool transition pace is gonna cook arsenal high line on the counter. salah and mac allister vs partey is a mismatch all day', replyCount: 23, repostCount: 4, upvotes: 29 },
+  { no: 9033, threadSlug: 'sports',   posterId: 'thunderup',     createdAt: new Date(Date.now() - 220 * 60 * 1000).toISOString(), body: 'okc is +12 net rating with chet barely back. best defense in basketball and shai is top 3 in the league rn',          replyCount: 17, repostCount: 3, upvotes: 33 },
+  { no: 9040, threadSlug: 'politics', posterId: 'wd2q',          createdAt: new Date(Date.now() - 200 * 60 * 1000).toISOString(), body: '>everyone said it was impossible\n>here we are\ngm',                                                                 replyCount: 44, repostCount: 11, upvotes: 67 },
+  { no: 9041, threadSlug: 'politics', posterId: 'bK5q',          createdAt: new Date(Date.now() - 360 * 60 * 1000).toISOString(), body: 'senate race looking tighter than i expected. this was supposed to be a lock',                                          replyCount: 14, repostCount: 2,  upvotes: 19 },
+  { no: 9050, threadSlug: 'macro',    posterId: 'jM9q',          createdAt: new Date(Date.now() - 180 * 60 * 1000).toISOString(), body: 'you can always tell the difference between someone who trades and someone who just opines. one of them is accounting for tail risk.', replyCount: 67, repostCount: 19, upvotes: 88 },
+  { no: 9051, threadSlug: 'macro',    posterId: 'rX7p',          createdAt: new Date(Date.now() - 480 * 60 * 1000).toISOString(), body: "everyone's sleeping on claude. not for long. anthropic is running circles around everyone rn",                        replyCount: 3,  repostCount: 0,  upvotes: 12 },
+  { no: 9060, threadSlug: 'culture',  posterId: 'cultureposter', createdAt: new Date(Date.now() - 150 * 60 * 1000).toISOString(), body: 'the algo is cooked. i should not be getting crypto ads on every platform just because i looked at sol charts once',   replyCount: 21, repostCount: 5,  upvotes: 44 },
 ]
 
 // All slugs are real Polymarket event slugs — Gamma API returns the image.
@@ -431,21 +370,13 @@ export const useFeedStore = create<FeedState>((set, get) => ({
                   isMulti: false,
                 }
             : undefined
-          const cleanBody = no === 4476
-            ? GRANDMA_WSB_BODY
-            : String(r.body ?? '').replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n')
-          const enrich = SEEDED_BET_ENRICHMENTS[no]
-          const calledAt = r.called_at ?? enrich?.calledAt
-          const calledSide = enrich?.calledSide ?? r.called_side ?? undefined
-          const calledShares = enrich?.calledShares ?? r.called_shares ?? undefined
-          const pnl = enrich?.pnl ?? r.pnl ?? undefined
-          const hlPosition = r.hl_position && typeof r.hl_position === 'object' ? r.hl_position : undefined
-          const hasPosition = Boolean(
-            r.has_position || r.platinum || calledAt != null || pnl != null || calledSide != null || hlPosition,
-          )
+          const cleanBody = String(r.body ?? '').replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n')
+          const pnl = r.pnl ?? undefined
+          const jupPosition = r.hl_position && typeof r.hl_position === 'object' ? r.hl_position : undefined
+          const hasPosition = Boolean(r.has_position || r.platinum || jupPosition)
           return {
             no,
-            threadSlug:    enrich?.threadSlug ?? normalizePostBoardSlug(r.thread_slug, market, cleanBody),
+            threadSlug:    normalizePostBoardSlug(r.thread_slug, market, cleanBody),
             posterId:      r.poster_id ?? 'anon',
             createdAt:     r.created_at ?? new Date().toISOString(),
             body:          cleanBody,
@@ -456,22 +387,16 @@ export const useFeedStore = create<FeedState>((set, get) => ({
             hasPosition,
             platAwardedAt: r.plat_awarded_at ?? undefined,
             pnl,
-            calledAt,
-            calledSide,
-            calledShares,
             replyTo:       r.reply_to ?? undefined,
-            market,
-            hlPosition,
+            jupPosition,
           }
         })
 
       const injectedMockPosts: Post[] = MOCK_POSTS
-        .filter(p => p.hlPosition || p.no >= 9100)
-        .map(({ polymarketSlug, ...p }) => ({
+        .map(({ polymarketSlug: _slug, ...p }) => ({
           ...p,
-          hasPosition: true,
+          hasPosition: Boolean(p.pnl != null || p.jupPosition),
           platAwardedAt: p.platinum ? p.createdAt : undefined,
-          market: polymarketSlug ? STATIC_MARKET_DATA.get(polymarketSlug) : undefined,
         }))
 
       const allPosts = [...injectedMockPosts, ...posts]
@@ -482,19 +407,10 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       set({ threads, posts: allPosts, avatarByUser, userTierStats: initialTierStats, loading: false })
     } catch {
       // Fall back to mock data if Supabase fails
-      const slugs = [...new Set(MOCK_POSTS.map(p => p.polymarketSlug).filter(Boolean))] as string[]
-      const markets = await fetchMarkets(slugs).catch(() => new Map())
-      const posts: Post[] = MOCK_POSTS.map(({ polymarketSlug, ...p }) => ({
+      const posts: Post[] = MOCK_POSTS.map(({ polymarketSlug: _slug, ...p }) => ({
         ...p,
-        hasPosition: Boolean(p.platinum || p.calledAt != null || p.pnl != null || p.hlPosition),
+        hasPosition: Boolean(p.pnl != null || p.jupPosition),
         platAwardedAt: p.platinum ? p.createdAt : undefined,
-        market: (() => {
-          if (!polymarketSlug) return undefined
-          const api  = markets.get(polymarketSlug)
-          const stat = STATIC_MARKET_DATA.get(polymarketSlug)
-          if (api) return { ...api, imageUrl: api.imageUrl || stat?.imageUrl, displayQuestion: stat?.displayQuestion ?? api.displayQuestion, category: stat?.category ?? api.category }
-          return stat ?? { id: polymarketSlug, slug: polymarketSlug, question: polymarketSlug.replace(/-/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()), outcomes: ['Yes', 'No'], isMulti: false }
-        })(),
       }))
       set({ threads: MOCK_THREADS, posts, loading: false })
     }
@@ -526,18 +442,14 @@ export const useFeedStore = create<FeedState>((set, get) => ({
           threadSlug:    r.thread_slug ?? 'random',
           posterId:      r.poster_id ?? 'anon',
           createdAt:     r.created_at ?? new Date().toISOString(),
-          body:          Number(r.no) === 4476
-            ? GRANDMA_WSB_BODY
-            : String(r.body ?? '').replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n'),
+          body:          String(r.body ?? '').replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n'),
           imageUrl:      r.image_url ?? undefined,
-          replyCount:    Number(r.no) === 4476 && (r.reply_count ?? 0) > 50 ? 24 : (r.reply_count ?? 0),
+          replyCount:    r.reply_count ?? 0,
           repostCount:   r.repost_count ?? 0,
           platinum:      Boolean(r.platinum),
-          hasPosition:   Boolean(r.has_position || r.platinum || r.called_at != null || r.pnl != null),
+          hasPosition:   Boolean(r.has_position || r.platinum || r.pnl != null),
           platAwardedAt: r.plat_awarded_at ?? undefined,
           pnl:           r.pnl ?? undefined,
-          calledAt:      r.called_at ?? undefined,
-          calledSide:    r.called_side ?? undefined,
           replyTo:       r.reply_to ?? undefined,
           market:        r.polymarket_slug
             ? { id: r.polymarket_slug, slug: r.polymarket_slug, question: r.polymarket_slug, outcomes: ['Yes', 'No'], isMulti: false }
@@ -663,8 +575,8 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       // Try inserting with has_position + hl_position (if 06_ranking & 12_security_and_perps migrations are applied), fall back cleanly
       const extendedRow: Record<string, any> = {
         ...baseRow,
-        has_position: Boolean(post.hasPosition || post.hlPosition),
-        ...(post.hlPosition ? { hl_position: post.hlPosition } : {}),
+        has_position: Boolean(post.hasPosition || post.jupPosition),
+        ...(post.jupPosition ? { hl_position: post.jupPosition } : {}),
       }
       let { data, error } = await supabase
         .from('posts')
