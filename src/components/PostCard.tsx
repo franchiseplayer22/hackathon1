@@ -1,6 +1,5 @@
-import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { MessageCircle, Share2, User } from 'lucide-react'
+import { Share2, User } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import type { Post, ForumThread } from '@/constants/models'
 import BodyText from './BodyText'
@@ -21,9 +20,6 @@ const RECEIPT_YES    = '#00C805'
 const RECEIPT_NO     = '#EB2E2B'
 const RECEIPT_TEAM_A = '#58A8F8'
 const RECEIPT_TEAM_B = '#F2A85C'
-
-const HL_LONG_COLOR  = '#00C805'
-const HL_SHORT_COLOR = '#EB2E2B'
 
 export function isSettledLossPost(post: Post): boolean {
   if (post.platinum || (post.pnl != null && post.pnl >= 10_000)) return false
@@ -53,22 +49,22 @@ function resolveOpenReceipt(post: Post): { color: string; sideLabel: string } {
 }
 
 function relativeTime(d: Date | string): string {
-  const ms = Date.now() - new Date(d).getTime()
-  const m = Math.floor(ms / 60000)
-  if (m < 1) return 'now'
+  const secs = Math.max(1, Math.floor((Date.now() - new Date(d).getTime()) / 1000))
+  if (secs < 60) return `${secs}s`
+  const m = Math.floor(secs / 60)
   if (m < 60) return `${m}m`
   const h = Math.floor(m / 60)
   if (h < 24) return `${h}h`
-  return `${Math.floor(h / 24)}d`
+  const days = Math.floor(h / 24)
+  if (days < 30) return `${days}d`
+  return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
-function fmtPnl(val: number): string {
-  const sign = val >= 0 ? '+' : '-'
-  const abs = Math.abs(val)
-  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(2)}M`
-  if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(1)}k`
-  return `${sign}$${Math.round(abs)}`
+function fmtShares(v: number): string {
+  return v >= 1000 ? `${(v / 1000).toFixed(1)}K` : `${Math.round(v)}`
 }
+
+type MarketVariant = 'standard' | 'chrome' | 'rekt'
 
 interface Props {
   post: Post
@@ -80,13 +76,11 @@ interface Props {
 export default function PostCard({ post, thread, showMarket = true, onSelectBoard }: Props) {
   const isChrome = !!post.platinum || (post.pnl != null && post.pnl >= 10_000)
   const isRekt = !isChrome && isSettledLossPost(post)
-
-  if (isChrome) return <ChromeCard post={post} thread={thread} showMarket={showMarket} onSelectBoard={onSelectBoard} />
-  if (isRekt) return <RektCard post={post} thread={thread} showMarket={showMarket} onSelectBoard={onSelectBoard} />
-  return <StandardCard post={post} thread={thread} showMarket={showMarket} onSelectBoard={onSelectBoard} />
+  const marketVariant: MarketVariant = isChrome ? 'chrome' : isRekt ? 'rekt' : 'standard'
+  return <PostCardInner post={post} thread={thread} showMarket={showMarket} onSelectBoard={onSelectBoard} marketVariant={marketVariant} />
 }
 
-function StandardCard({ post, thread, showMarket, onSelectBoard }: Props) {
+function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant }: Props & { marketVariant: MarketVariant }) {
   const navigate = useNavigate()
   const username = useAuthStore((s) => s.username)
   const myAvatarUrl = useAuthStore((s) => s.profile.avatarUrl)
@@ -109,88 +103,93 @@ function StandardCard({ post, thread, showMarket, onSelectBoard }: Props) {
   const postKey = `post:${post.no}`
   const total = totals[postKey] ?? 0
   const myVote = myVotes[postKey] ?? 0
+  const scoreColor = myVote === 1 ? UP_COLOR : myVote === -1 ? DOWN_COLOR : '#B8B8C2'
 
   const hasCallData = !!post.calledSide || post.calledAt != null
   const { color: sideColor, sideLabel } = hasCallData ? resolveOpenReceipt(post) : { color: C.secondary, sideLabel: '' }
-  const boardLabel = (() => {
-    const s = (thread?.slug || post.threadSlug || '').trim().toLowerCase()
-    return s && s !== 'everyone' ? `#${s}` : null
-  })()
 
+  const boardSlug = (thread?.slug || post.threadSlug || '').trim().toLowerCase()
+  const boardLabel = boardSlug && boardSlug !== 'everyone' ? `#${boardSlug}` : null
   const posterHandle = resolveHandle(post.posterId)
-  const isHlPost = !!post.hlPosition
+
+  const receiptText = sideLabel
+    ? `Bought ${sideLabel}${post.calledAt != null ? ` @ ${Math.round(post.calledAt * 100)}¢` : ''}${post.calledShares != null ? ` · $${fmtShares(post.calledShares)}` : ''}`
+    : ''
 
   return (
     <div
       onClick={() => navigate(`/post/${post.no}`)}
       className="pressable"
-      style={{
-        backgroundColor: C.screen,
-        borderBottom: `1px solid ${C.divider}`,
-        padding: '12px 16px',
-        cursor: 'pointer',
-      }}
+      style={{ backgroundColor: '#09090B', padding: 14, cursor: 'pointer' }}
     >
-      <div style={{ display: 'flex', gap: 10 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
         {/* Avatar */}
         <button
           onClick={(e) => { e.stopPropagation(); navigate(`/profile/${encodeURIComponent(post.posterId)}`) }}
           style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', flexShrink: 0 }}
         >
-          <div style={{ width: 36, height: 36, borderRadius: '50%', backgroundColor: '#1C1C1E', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{
+            width: 36, height: 36, borderRadius: '50%',
+            backgroundColor: '#1A1A22', border: '1px solid #2A2A36',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+          }}>
             {avatarUrl
               ? <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              : <User size={16} color="rgba(255,255,255,0.4)" />
+              : <User size={14} color="rgba(255,255,255,0.45)" />
             }
           </div>
         </button>
 
         <div style={{ flex: 1, minWidth: 0 }}>
-          {/* Header row */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2, flexWrap: 'wrap' }}>
-            <button onClick={(e) => { e.stopPropagation(); navigate(`/profile/${encodeURIComponent(post.posterId)}`) }} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
+          {/* Meta row: name | #board | age */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+            <button
+              onClick={(e) => { e.stopPropagation(); navigate(`/profile/${encodeURIComponent(post.posterId)}`) }}
+              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', flexShrink: 1 }}
+            >
               <TierUsername text={posterHandle} tier={userTier} />
             </button>
-            {boardLabel && onSelectBoard && (
-              <button onClick={(e) => { e.stopPropagation(); onSelectBoard(post.threadSlug) }} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
-                <span style={{ fontSize: 12, color: C.secondary }}>{boardLabel}</span>
+            {boardLabel && (
+              <button
+                onClick={(e) => { e.stopPropagation(); onSelectBoard?.(boardSlug) }}
+                style={{
+                  background: 'none', border: 'none',
+                  padding: '2px 7px', borderRadius: 20,
+                  backgroundColor: '#1E1E28', cursor: 'pointer', flexShrink: 0,
+                }}
+              >
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: '#B0B0C0' }}>{boardLabel}</span>
               </button>
             )}
-            <span style={{ fontSize: 12, color: C.secondary, marginLeft: 'auto' }}>{relativeTime(post.createdAt)}</span>
+            <span style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.45)', marginLeft: 'auto', flexShrink: 0 }}>
+              {relativeTime(post.createdAt)}
+            </span>
           </div>
 
-          {/* Trade receipt */}
+          {/* Receipt: polymarket call */}
           {hasCallData && sideLabel && (
-            <div style={{ marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 12.5, color: sideColor, fontWeight: 600 }}>{sideLabel}</span>
-              {post.calledAt != null && (
-                <span style={{ fontSize: 12, color: C.secondary }}>@ {Math.round(post.calledAt * 100)}¢</span>
-              )}
-              {post.pnl != null && (
-                <span style={{ fontSize: 12.5, color: post.pnl >= 0 ? RECEIPT_YES : RECEIPT_NO, fontWeight: 600 }}>
-                  {fmtPnl(post.pnl)}
-                </span>
-              )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
+              <div style={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: sideColor, flexShrink: 0 }} />
+              <span style={{ fontSize: 12, color: sideColor, fontWeight: 600 }}>{receiptText}</span>
             </div>
           )}
 
-          {/* HL position */}
-          {isHlPost && post.hlPosition && (
-            <div style={{ marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 12.5, fontWeight: 700, color: post.hlPosition.side === 'long' ? HL_LONG_COLOR : HL_SHORT_COLOR }}>
-                {post.hlPosition.side.toUpperCase()} {post.hlPosition.coin} {post.hlPosition.leverage}x
+          {/* Receipt: HL perp */}
+          {post.hlPosition && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
+              <div style={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: '#686870', flexShrink: 0 }} />
+              <span style={{ fontSize: 12, color: '#8E8E93', fontWeight: 600 }}>
+                {post.hlPosition.isOpen ? 'Opened position' : `Closed @ $${(post.hlPosition.closedPx ?? post.hlPosition.entryPx).toLocaleString()}`}
               </span>
-              <span style={{ fontSize: 12, color: C.secondary }}>@ ${post.hlPosition.entryPx.toLocaleString()}</span>
-              {post.hlPosition.pnl !== 0 && (
-                <span style={{ fontSize: 12.5, color: post.hlPosition.pnl >= 0 ? HL_LONG_COLOR : HL_SHORT_COLOR, fontWeight: 600 }}>
-                  {fmtPnl(post.hlPosition.pnl)}
-                </span>
-              )}
             </div>
           )}
 
           {/* Body */}
-          <BodyText raw={post.body} />
+          {(post.body ?? '').trim().length > 0 && (
+            <div style={{ marginTop: 8 }}>
+              <BodyText raw={post.body} />
+            </div>
+          )}
 
           {/* Image */}
           {post.imageUrl && (
@@ -198,157 +197,54 @@ function StandardCard({ post, thread, showMarket, onSelectBoard }: Props) {
               src={post.imageUrl}
               alt=""
               onClick={(e) => e.stopPropagation()}
-              style={{ marginTop: 8, borderRadius: 10, maxWidth: '100%', maxHeight: 300, objectFit: 'cover', display: 'block' }}
+              style={{ marginTop: 8, borderRadius: 10, maxWidth: '100%', maxHeight: 300, objectFit: 'cover', display: 'block', border: '1px solid rgba(255,255,255,0.08)' }}
             />
           )}
 
           {/* Market embed */}
           {showMarket && post.market && (
-            <MarketEmbed market={post.market} calledSide={post.calledSide} showTradeButtons={false} />
+            <MarketEmbed
+              market={post.market}
+              calledSide={post.calledSide}
+              calledAt={post.calledAt}
+              pnl={post.pnl}
+              posterHandle={posterHandle}
+              cardVariant={marketVariant}
+              showTradeButtons={false}
+            />
           )}
 
-          {/* Footer */}
-          <div style={{ display: 'flex', alignItems: 'center', marginTop: 10, gap: 4 }}>
-            <div style={{ display: 'flex', alignItems: 'center' }}>
-              <VoteArrow direction="up" active={myVote === 1} color={UP_COLOR} onPress={() => username && castVote(postKey, username, 1)} />
-              <span style={{ fontSize: 12.5, color: C.secondary, minWidth: 20, textAlign: 'center' }}>{total === 0 ? 'Vote' : total}</span>
-              <VoteArrow direction="down" active={myVote === -1} color={DOWN_COLOR} onPress={() => username && castVote(postKey, username, -1)} />
+          {/* Action row */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, paddingLeft: 2, paddingRight: 2 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
+              {/* Vote group: up | count | pipe | down */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <VoteArrow direction="up" active={myVote === 1} color={UP_COLOR} size={21} onPress={() => username && castVote(postKey, username, 1)} />
+                <span style={{ fontSize: 14, fontWeight: 600, color: scoreColor, minWidth: 14, textAlign: 'center' }}>
+                  {total.toLocaleString()}
+                </span>
+                <div style={{ width: 1, height: 14, backgroundColor: 'rgba(255,255,255,0.14)' }} />
+                <VoteArrow direction="down" active={myVote === -1} color={DOWN_COLOR} size={21} onPress={() => username && castVote(postKey, username, -1)} />
+              </div>
+              {/* Comment */}
+              <button
+                onClick={(e) => { e.stopPropagation(); navigate(`/post/${post.no}`) }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 7, padding: 0 }}
+              >
+                <CommentIcon size={20} color="#9A9AA4" />
+                <span style={{ fontSize: 14, fontWeight: 600, color: '#B8B8C2' }}>
+                  {post.replyCount >= 1000 ? `${(post.replyCount / 1000).toFixed(1)}k` : post.replyCount}
+                </span>
+              </button>
             </div>
-            <button
-              onClick={(e) => { e.stopPropagation(); navigate(`/post/${post.no}`) }}
-              style={{ background: 'none', border: 'none', padding: '4px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
-            >
-              <CommentIcon size={16} color={C.secondary} />
-              {post.replyCount > 0 && <span style={{ fontSize: 12.5, color: C.secondary }}>{post.replyCount}</span>}
-            </button>
+            {/* Share */}
             <button
               onClick={(e) => { e.stopPropagation(); navigator.share?.({ url: window.location.origin + `/post/${post.no}` }).catch(() => {}) }}
-              style={{ background: 'none', border: 'none', padding: '4px 8px', cursor: 'pointer', marginLeft: 'auto' }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2 }}
             >
-              <Share2 size={15} color={C.secondary} />
+              <Share2 size={18} color="#9A9AA4" />
             </button>
           </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function ChromeCard({ post, thread, showMarket, onSelectBoard }: Props) {
-  const navigate = useNavigate()
-  const posterHandle = resolveHandle(post.posterId)
-  const cachedTierStats = useFeedStore((s) => s.userTierStats[(post.posterId ?? '').toLowerCase()])
-  const userTier = computeUserTier(cachedTierStats)
-  const castVote = useVoteStore((s) => s.castVote)
-  const totals = useVoteStore((s) => s.totals)
-  const myVotes = useVoteStore((s) => s.myVotes)
-  const postKey = `post:${post.no}`
-  const username = useAuthStore((s) => s.username)
-  const { color: sideColor, sideLabel } = post.calledSide ? resolveOpenReceipt(post) : { color: C.secondary, sideLabel: '' }
-
-  return (
-    <div
-      onClick={() => navigate(`/post/${post.no}`)}
-      className="pressable"
-      style={{
-        margin: '8px 12px',
-        borderRadius: 16,
-        overflow: 'hidden',
-        border: '1.5px solid #BFE8FF44',
-        background: 'linear-gradient(135deg, #0D1A22 0%, #12101E 50%, #1A0C18 100%)',
-        boxShadow: '0 0 20px rgba(140,230,255,0.15)',
-        cursor: 'pointer',
-      }}
-    >
-      <div style={{ padding: '12px 14px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-          <div style={{
-            background: 'linear-gradient(90deg, #DAF8FF, #A5E9FF, #C89EF9, #FFA5D1)',
-            borderRadius: '50%',
-            padding: 2,
-          }}>
-            <div style={{ width: 32, height: 32, borderRadius: '50%', backgroundColor: '#060607', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <User size={15} color="rgba(255,255,255,0.6)" />
-            </div>
-          </div>
-          <TierUsername text={posterHandle} tier={userTier} />
-          {sideLabel && (
-            <span style={{ fontSize: 12.5, color: sideColor, fontWeight: 600 }}>{sideLabel}</span>
-          )}
-          {post.pnl != null && (
-            <span style={{ fontSize: 13, color: RECEIPT_YES, fontWeight: 700, marginLeft: 'auto' }}>{fmtPnl(post.pnl)}</span>
-          )}
-          <span style={{ fontSize: 11.5, color: '#8E8E93' }}>{relativeTime(post.createdAt)}</span>
-        </div>
-        <BodyText raw={post.body} />
-        {post.imageUrl && (
-          <img src={post.imageUrl} alt="" style={{ marginTop: 8, borderRadius: 10, maxWidth: '100%', maxHeight: 260, objectFit: 'cover' }} />
-        )}
-        {showMarket && post.market && (
-          <MarketEmbed market={post.market} calledSide={post.calledSide} showTradeButtons={false} />
-        )}
-        <div style={{ display: 'flex', alignItems: 'center', marginTop: 10, gap: 4 }}>
-          <div style={{ display: 'flex', alignItems: 'center' }}>
-            <VoteArrow direction="up" active={myVotes[postKey] === 1} color="#6FD6FF" onPress={() => username && castVote(postKey, username, 1)} />
-            <span style={{ fontSize: 12.5, color: '#A5E9FF', minWidth: 20, textAlign: 'center' }}>{totals[postKey] ?? 0}</span>
-            <VoteArrow direction="down" active={myVotes[postKey] === -1} color="#A9B4FF" onPress={() => username && castVote(postKey, username, -1)} />
-          </div>
-          <button onClick={(e) => { e.stopPropagation(); navigate(`/post/${post.no}`) }} style={{ background: 'none', border: 'none', padding: '4px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <CommentIcon size={16} color="#8CE6FF" />
-            {post.replyCount > 0 && <span style={{ fontSize: 12.5, color: '#8CE6FF' }}>{post.replyCount}</span>}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function RektCard({ post, thread, showMarket, onSelectBoard }: Props) {
-  const navigate = useNavigate()
-  const posterHandle = resolveHandle(post.posterId)
-  const cachedTierStats = useFeedStore((s) => s.userTierStats[(post.posterId ?? '').toLowerCase()])
-  const userTier = computeUserTier(cachedTierStats)
-  const castVote = useVoteStore((s) => s.castVote)
-  const totals = useVoteStore((s) => s.totals)
-  const myVotes = useVoteStore((s) => s.myVotes)
-  const postKey = `post:${post.no}`
-  const username = useAuthStore((s) => s.username)
-  const { color: sideColor, sideLabel } = post.calledSide ? resolveOpenReceipt(post) : { color: C.secondary, sideLabel: '' }
-
-  return (
-    <div
-      onClick={() => navigate(`/post/${post.no}`)}
-      className="pressable"
-      style={{
-        margin: '6px 12px',
-        borderRadius: 14,
-        overflow: 'hidden',
-        border: '1px solid #A83A3B44',
-        background: '#1A0808',
-        cursor: 'pointer',
-      }}
-    >
-      <div style={{ padding: '10px 12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 }}>
-          <TierUsername text={posterHandle} tier={userTier} />
-          {sideLabel && <span style={{ fontSize: 12.5, color: RECEIPT_NO, fontWeight: 600 }}>{sideLabel}</span>}
-          {post.pnl != null && <span style={{ fontSize: 12.5, color: '#D65353', fontWeight: 600, marginLeft: 'auto' }}>{fmtPnl(post.pnl)}</span>}
-          <span style={{ fontSize: 11.5, color: C.secondary }}>{relativeTime(post.createdAt)}</span>
-        </div>
-        <BodyText raw={post.body} />
-        {showMarket && post.market && (
-          <MarketEmbed market={post.market} calledSide={post.calledSide} showTradeButtons={false} />
-        )}
-        <div style={{ display: 'flex', alignItems: 'center', marginTop: 8, gap: 4 }}>
-          <div style={{ display: 'flex', alignItems: 'center' }}>
-            <VoteArrow direction="up" active={myVotes[postKey] === 1} color={UP_COLOR} onPress={() => username && castVote(postKey, username, 1)} />
-            <span style={{ fontSize: 12.5, color: C.secondary, minWidth: 20, textAlign: 'center' }}>{totals[postKey] ?? 0}</span>
-            <VoteArrow direction="down" active={myVotes[postKey] === -1} color={DOWN_COLOR} onPress={() => username && castVote(postKey, username, -1)} />
-          </div>
-          <button onClick={(e) => { e.stopPropagation(); navigate(`/post/${post.no}`) }} style={{ background: 'none', border: 'none', padding: '4px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <CommentIcon size={16} color={C.secondary} />
-            {post.replyCount > 0 && <span style={{ fontSize: 12.5, color: C.secondary }}>{post.replyCount}</span>}
-          </button>
         </div>
       </div>
     </div>

@@ -39,7 +39,7 @@ export default function FeedControlBar({ sort, holdersOnly, onSortChange, onHold
             textTransform: 'capitalize',
           }}
         >
-          {s === 'hot' ? '🔥 Hot' : '🆕 New'}
+          {s === 'hot' ? 'Hot' : 'New'}
         </button>
       ))}
 
