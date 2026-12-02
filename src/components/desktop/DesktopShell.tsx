@@ -10,6 +10,8 @@ import { usePositionStore } from '@/stores/usePositionStore'
 import { MIN_POSITION_USD } from '@/lib/postGate'
 import { COIN_LOGO } from '@/components/PostCard'
 import RightRail from './RightRail'
+import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
+import type { JupCoin } from '@/lib/jupPerps'
 
 const NAV = [
   { path: '/feed',          icon: Home,   label: 'Feed' },
@@ -19,7 +21,7 @@ const NAV = [
   { path: '/wallet',        icon: Wallet, label: 'Wallet' },
 ]
 
-const PERP_MARKETS = ['SOL', 'BTC', 'ETH']
+const PERP_MARKETS: JupCoin[] = ['SOL', 'BTC', 'ETH']
 
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(true)
@@ -42,6 +44,7 @@ export default function DesktopShell() {
   const avatarUrl = useAuthStore((s) => s.profile.avatarUrl)
   const showComposer = useComposerStore((s) => s.show)
   const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
+  const openTrade = useTradeSheetStore((s) => s.open)
   const activeBoard = pathname === '/feed' ? params.get('board') : null
   const isHomeFeed = pathname === '/feed' && !activeBoard
   const showRail = pathname === '/feed'
@@ -136,7 +139,7 @@ export default function DesktopShell() {
 
           <Section label="Jupiter Perps">
             {PERP_MARKETS.map((coin) => (
-              <button key={coin} className="desk-nav-item" onClick={() => navigate(`/market/jup-${coin.toLowerCase()}`)}>
+              <button key={coin} className="desk-nav-item" onClick={() => openTrade({ coin, side: 'long', leverage: 5 })}>
                 <div style={{ width: 28, height: 28, borderRadius: 8, background: '#16161B', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
                   <img src={COIN_LOGO[coin]} alt="" style={{ width: 20, height: 20, objectFit: 'contain' }} />
                 </div>

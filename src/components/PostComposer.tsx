@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { X, Send, Lock } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import type { Post } from '@/constants/models'
@@ -9,6 +8,7 @@ import { usePositionStore } from '@/stores/usePositionStore'
 import { CURATED_BOARDS } from '@/constants/boards'
 import { MIN_POSITION_USD, canPost } from '@/lib/postGate'
 import { useIsDesktop } from '@/lib/useIsDesktop'
+import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
 
 interface Props {
   boardSlug?: string
@@ -16,7 +16,6 @@ interface Props {
 }
 
 export default function PostComposer({ boardSlug: initialBoard, onClose }: Props) {
-  const navigate = useNavigate()
   const isDesktop = useIsDesktop()
   const [body, setBody] = useState('')
   const [board, setBoard] = useState(initialBoard ?? 'misc')
@@ -65,9 +64,10 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
     onClose()
   }
 
+  const openTrade = useTradeSheetStore((s) => s.open)
   const goTrade = (side: 'long' | 'short') => {
     onClose()
-    navigate(`/market/jup-sol?side=${side}`)
+    openTrade({ coin: 'SOL', side, leverage: 5 })
   }
 
   return (

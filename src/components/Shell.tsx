@@ -4,6 +4,7 @@ import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useComposerStore } from '@/stores/useComposerStore'
 import PostComposer from './PostComposer'
 import DesktopShell from './desktop/DesktopShell'
+import TradeSheet from './TradeSheet'
 
 const TABS = [
   { path: '/feed',          icon: Home,   label: 'Feed' },
@@ -22,6 +23,7 @@ export default function Shell() {
     <>
       {isDesktop ? <DesktopShell /> : <MobileShell />}
       {composerOpen && <PostComposer boardSlug={composerBoard} onClose={closeComposer} />}
+      <TradeSheet />
     </>
   )
 }

@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { Share2, User } from 'lucide-react'
+import { Share2, User, ArrowUpRight } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import type { Post, ForumThread } from '@/constants/models'
 import BodyText from './BodyText'
@@ -11,6 +11,8 @@ import { useFeedStore } from '@/stores/useFeedStore'
 import { useTradingStore } from '@/stores/useTradingStore'
 import { computeUserTier } from '@/lib/tiers'
 import { resolveHandle } from '@/lib/handles'
+import { isJupCoin } from '@/lib/jupPerps'
+import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
 
 const UP_COLOR   = '#FF4500'
 const DOWN_COLOR = '#7193FF'
@@ -68,7 +70,6 @@ export function relativeTime(d: Date | string): string {
 type MarketVariant = 'standard' | 'chrome' | 'rekt'
 
 function JupPerpEmbed({ hl, cardVariant }: { hl: NonNullable<Post['jupPosition']>; cardVariant: MarketVariant }) {
-  const navigate = useNavigate()
   const isLong = hl.side === 'long'
   const sideColor = isLong ? HL_LONG_COLOR : HL_SHORT_COLOR
   const absSz = Math.abs(hl.sz)
@@ -89,7 +90,7 @@ function JupPerpEmbed({ hl, cardVariant }: { hl: NonNullable<Post['jupPosition']
 
   return (
     <div
-      onClick={(e) => { e.stopPropagation(); navigate(`/market/jup-${hl.coin.toLowerCase()}`) }}
+      title="Open post"
       className={`pressable ${variantClass}`}
       style={{ backgroundColor: cardVariant === 'standard' ? '#0D0D10' : undefined, borderRadius: 12, marginTop: 10, overflow: 'hidden', cursor: 'pointer' }}
     >
@@ -140,15 +141,6 @@ function JupPerpEmbed({ hl, cardVariant }: { hl: NonNullable<Post['jupPosition']
         </div>
       </div>
 
-      {/* Pills */}
-      <div style={{ display: 'flex', gap: 8, padding: '4px 10px 10px' }}>
-        <button className="pill-btn pill-long" onClick={(e) => { e.stopPropagation(); navigate(`/market/jup-${hl.coin.toLowerCase()}?side=long`) }}>
-          Long {hl.coin}
-        </button>
-        <button className="pill-btn pill-short" onClick={(e) => { e.stopPropagation(); navigate(`/market/jup-${hl.coin.toLowerCase()}?side=short`) }}>
-          Short {hl.coin}
-        </button>
-      </div>
     </div>
   )
 }
@@ -198,6 +190,8 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
   const posterHandle = resolveHandle(post.posterId)
 
   const jup = post.jupPosition
+  const openTrade = useTradeSheetStore((s) => s.open)
+  const tradeCoin = jup ? jup.coin.toUpperCase() : null
   const perpReceiptText = jup
     ? jup.isOpen
       ? 'Opened position'
@@ -300,6 +294,19 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
                   {post.replyCount >= 1000 ? `${(post.replyCount / 1000).toFixed(1)}k` : post.replyCount}
                 </span>
               </button>
+              {jup && tradeCoin && isJupCoin(tradeCoin) && (
+                <button
+                  className={`ticker-action ${jup.side}`}
+                  title={`Trade ${tradeCoin} — prefilled ${jup.leverage}× ${jup.side}`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    openTrade({ coin: tradeCoin, side: jup.side, leverage: jup.leverage, from: posterHandle })
+                  }}
+                >
+                  <ArrowUpRight size={19} strokeWidth={2.2} />
+                  {tradeCoin}
+                </button>
+              )}
             </div>
             <button
               onClick={(e) => { e.stopPropagation(); navigator.share?.({ url: window.location.origin + `/post/${post.no}` }).catch(() => {}) }}

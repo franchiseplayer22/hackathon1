@@ -1,6 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { usePrivy } from '@privy-io/react-auth'
-import { useSolanaWallets } from '@privy-io/react-auth/solana'
+import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { usePositionStore } from '@/stores/usePositionStore'
 import { useEffect } from 'react'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -37,11 +37,9 @@ const POSITION_POLL_MS = 30_000
 /** Keeps the viewer's Jupiter Perps positions fresh for the posting gate. */
 function PositionSync() {
   const { authenticated } = usePrivy()
-  const { wallets } = useSolanaWallets()
+  const address = useActiveSolanaWallet()?.address ?? null
   const refresh = usePositionStore((s) => s.refresh)
   const clear = usePositionStore((s) => s.clear)
-  // Prefer an external wallet (Phantom, etc.) — that's where degens actually trade.
-  const address = (wallets.find((w) => w.walletClientType !== 'privy') ?? wallets[0])?.address ?? null
 
   useEffect(() => {
     if (!authenticated || !address) { clear(); return }
