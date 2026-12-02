@@ -88,31 +88,6 @@ export default function HomeView() {
         {/* Board tabs */}
         <div style={{ display: 'flex', overflowX: 'auto', scrollbarWidth: 'none', borderBottom: `1px solid ${C.divider}` }}>
           <div style={{ display: 'flex', padding: '0 12px', gap: 2, minWidth: 'max-content' }}>
-            {/* Feed tabs */}
-            {(['hot', 'new'] as const).map((id) => {
-              const active = channel.kind === 'feed' && channel.id === id
-              return (
-                <button
-                  key={id}
-                  onClick={() => { setChannel({ kind: 'feed', id }); setSort(id) }}
-                  style={{
-                    background: 'none', border: 'none', cursor: 'pointer',
-                    padding: '8px 10px',
-                    fontSize: 13.5,
-                    fontWeight: active ? 700 : 400,
-                    color: active ? '#fff' : C.secondary,
-                    borderBottom: active ? '2px solid #fff' : '2px solid transparent',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {id === 'hot' ? 'Hot' : 'New'}
-                </button>
-              )
-            })}
-
-            <div style={{ width: 1, background: C.divider, margin: '8px 4px' }} />
-
-            {/* Board tabs */}
             {CURATED_BOARDS.map((board) => {
               const active = channel.kind === 'board' && channel.slug === board.slug
               const color = BOARD_COLORS[board.slug] ?? C.secondary

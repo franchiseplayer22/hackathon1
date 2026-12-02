@@ -21,6 +21,86 @@ const RECEIPT_NO     = '#EB2E2B'
 const RECEIPT_TEAM_A = '#58A8F8'
 const RECEIPT_TEAM_B = '#F2A85C'
 
+function HlPerpEmbed({ hl }: { hl: NonNullable<Post['hlPosition']> }) {
+  const navigate = useNavigate()
+  const isLong = hl.side === 'long'
+  const sideColor = isLong ? HL_LONG_COLOR : HL_SHORT_COLOR
+  const absSz = Math.abs(hl.sz)
+  const rightPx = resolveHlExitPx(hl)
+  const margin = hl.leverage > 0 ? (absSz * hl.entryPx) / hl.leverage : 0
+  const pnl = absSz > 0 ? (isLong ? 1 : -1) * (rightPx - hl.entryPx) * absSz : hl.pnl
+  const pnlColor = pnl >= 0 ? '#00C805' : '#EB2E2B'
+  const roe = margin > 0 ? (pnl / margin) * 100 : 0
+  const roeStr = `${pnl >= 0 ? '+' : '-'}${Math.abs(roe).toFixed(1)}% ROE`
+
+  return (
+    <div
+      onClick={(e) => { e.stopPropagation(); navigate(`/market/hl-${hl.coin}`) }}
+      className="pressable"
+      style={{ backgroundColor: '#0D0D10', borderRadius: 12, marginTop: 10, border: '1px solid rgba(255,255,255,0.07)', overflow: 'hidden', cursor: 'pointer' }}
+    >
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: 10 }}>
+        <div style={{ width: 46, height: 46, borderRadius: 9, backgroundColor: '#1E1E24', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <span style={{ fontSize: 16, fontWeight: 700, color: '#EDEDF0', fontFamily: GEIST }}>{hl.coin[0]}</span>
+        </div>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span style={{ fontSize: 11, color: '#686870', fontWeight: 500 }}>
+            perps · {hl.leverage}× · {hl.isOpen ? 'Unrealized' : 'Realized'}
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ fontSize: 14, fontWeight: 600, color: '#EDEDF0', letterSpacing: -0.1 }}>{hl.coin}-PERP</span>
+            <span style={{ fontSize: 14, color: '#585860', fontWeight: 500 }}>·</span>
+            <span style={{ fontSize: 13.5, fontWeight: 600, letterSpacing: -0.1, color: sideColor }}>{isLong ? 'Long' : 'Short'}</span>
+          </div>
+        </div>
+        <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="#636366" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, marginTop: 2 }}>
+          <polyline points="9 18 15 12 9 6" />
+        </svg>
+      </div>
+
+      {/* Stats */}
+      <div style={{ padding: '10px 10px', borderTop: '1px solid rgba(255,255,255,0.06)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span style={{ fontSize: 13, fontFamily: GEIST, color: '#EDEDF0', flex: 1, fontVariantNumeric: 'tabular-nums' }}>
+            <span style={{ fontSize: 12, fontFamily: GEIST, color: '#686870' }}>Entry </span>
+            {fmtPerpPx(hl.entryPx)}
+            <span style={{ fontSize: 12, fontFamily: GEIST, color: '#686870' }}> → {hl.isOpen ? 'Live ' : 'Exit '}</span>
+            {fmtPerpPx(rightPx)}
+          </span>
+          <span style={{ fontSize: 14, fontWeight: 500, color: pnlColor, fontFamily: GEIST, flexShrink: 0 }}>
+            {fmtPerpPnl(pnl)}
+          </span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span style={{ fontSize: 12, fontFamily: GEIST, color: '#686870', flex: 1, fontVariantNumeric: 'tabular-nums' }}>
+            Margin {fmtPositionUsd(margin)}
+          </span>
+          <span style={{ fontSize: 12.5, fontWeight: 500, color: pnlColor, fontFamily: GEIST, flexShrink: 0 }}>
+            {roeStr}
+          </span>
+        </div>
+      </div>
+
+      {/* Pills */}
+      <div style={{ display: 'flex', gap: 8, padding: '4px 10px 10px' }}>
+        <button
+          onClick={(e) => { e.stopPropagation(); navigate(`/market/hl-${hl.coin}?side=long`) }}
+          style={{ flex: 1, paddingTop: 8, paddingBottom: 8, borderRadius: 999, border: `1.5px solid ${HL_LONG_BTN}`, background: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        >
+          <span style={{ fontSize: 13, fontWeight: 600, color: HL_LONG_BTN, letterSpacing: -0.1 }}>Long {hl.coin}</span>
+        </button>
+        <button
+          onClick={(e) => { e.stopPropagation(); navigate(`/market/hl-${hl.coin}?side=short`) }}
+          style={{ flex: 1, paddingTop: 8, paddingBottom: 8, borderRadius: 999, border: `1.5px solid ${HL_SHORT_BTN}`, background: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        >
+          <span style={{ fontSize: 13, fontWeight: 600, color: HL_SHORT_BTN, letterSpacing: -0.1 }}>Short {hl.coin}</span>
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function isSettledLossPost(post: Post): boolean {
   if (post.platinum || (post.pnl != null && post.pnl >= 10_000)) return false
   if (!post.hasPosition && post.pnl == null && !post.calledSide) return false
@@ -62,6 +142,38 @@ function relativeTime(d: Date | string): string {
 
 function fmtShares(v: number): string {
   return v >= 1000 ? `${(v / 1000).toFixed(1)}K` : `${Math.round(v)}`
+}
+
+const GEIST = "'Geist', system-ui, sans-serif"
+const HL_LONG_COLOR   = '#00C805'
+const HL_SHORT_COLOR  = '#EB2E2B'
+const HL_LONG_BTN     = '#15994E'
+const HL_SHORT_BTN    = '#C93B44'
+
+function resolveHlExitPx(hl: { closedPx?: number; entryPx: number; sz: number; side: 'long' | 'short'; pnl: number }): number {
+  if (hl.closedPx != null && hl.closedPx > 0) return hl.closedPx
+  const absSz = Math.abs(hl.sz)
+  if (absSz <= 0) return hl.entryPx
+  const dir = hl.side === 'long' ? 1 : -1
+  return Math.max(0, hl.entryPx + (dir * hl.pnl) / absSz)
+}
+
+function fmtPerpPx(px: number): string {
+  if (px >= 10000) return `$${Math.round(px).toLocaleString('en-US')}`
+  if (px >= 1000)  return `$${px.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  if (px >= 1)     return `$${px.toFixed(2)}`
+  return `$${px.toFixed(4)}`
+}
+
+function fmtPerpPnl(pnl: number): string {
+  const abs = Math.abs(pnl)
+  const sign = pnl >= 0 ? '+' : '-'
+  return abs >= 10 ? `${sign}$${Math.round(abs).toLocaleString('en-US')}` : `${sign}$${abs.toFixed(2)}`
+}
+
+function fmtPositionUsd(usd: number): string {
+  if (!Number.isFinite(usd) || usd < 0) return '$0'
+  return usd >= 10 ? `$${Math.round(usd).toLocaleString('en-US')}` : `$${usd.toFixed(2)}`
 }
 
 type MarketVariant = 'standard' | 'chrome' | 'rekt'
@@ -179,7 +291,7 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
               <div style={{ width: 5, height: 5, borderRadius: '50%', backgroundColor: '#686870', flexShrink: 0 }} />
               <span style={{ fontSize: 12, color: '#8E8E93', fontWeight: 600 }}>
-                {post.hlPosition.isOpen ? 'Opened position' : `Closed @ $${(post.hlPosition.closedPx ?? post.hlPosition.entryPx).toLocaleString()}`}
+                {post.hlPosition.isOpen ? 'Opened position' : `Closed @ ${fmtPerpPx(resolveHlExitPx(post.hlPosition))}`}
               </span>
             </div>
           )}
@@ -212,6 +324,11 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
               cardVariant={marketVariant}
               showTradeButtons={false}
             />
+          )}
+
+          {/* HL perp card */}
+          {showMarket && post.hlPosition && (
+            <HlPerpEmbed hl={post.hlPosition} />
           )}
 
           {/* Action row */}

@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/geist": "^5.3.0",
     "@privy-io/react-auth": "^2.4.1",
     "@supabase/supabase-js": "^2.49.4",
     "ethers": "^6.17.0",
