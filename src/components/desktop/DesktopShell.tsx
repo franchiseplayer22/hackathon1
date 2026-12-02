@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Home, Search, Bell, User, Wallet, Plus, ChevronUp, ChevronDown, Hash, ShieldCheck, MessageCircle,
+  Home, Search, Bell, User, Wallet, Plus, ChevronUp, ChevronDown, MessageCircle,
 } from 'lucide-react'
 import { CURATED_BOARDS } from '@/constants/boards'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -11,7 +11,7 @@ import { MIN_POSITION_USD } from '@/lib/postGate'
 import { COIN_LOGO } from '@/components/PostCard'
 import RightRail from './RightRail'
 import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
-import type { JupCoin } from '@/lib/jupPerps'
+import { fetchMarketStats, type JupCoin, type JupMarketStats } from '@/lib/jupPerps'
 
 const NAV = [
   { path: '/feed',          icon: Home,   label: 'Feed' },
@@ -29,10 +29,35 @@ function Section({ label, children }: { label: string; children: React.ReactNode
     <div>
       <button className="desk-section-label" onClick={() => setOpen((o) => !o)}>
         <span>{label}</span>
-        {open ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        {open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
       </button>
-      {open && <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{children}</div>}
+      {open && <div style={{ display: 'flex', flexDirection: 'column', paddingBottom: 6 }}>{children}</div>}
     </div>
+  )
+}
+
+/** Ticker row in the style of a scoreboard line: small logo, bold name, live price, 24h change on the right. */
+function PerpRow({ coin, onClick }: { coin: JupCoin; onClick: () => void }) {
+  const [stats, setStats] = useState<JupMarketStats | null>(null)
+  useEffect(() => {
+    const ctrl = new AbortController()
+    const load = () => fetchMarketStats(coin, ctrl.signal).then(setStats).catch(() => {})
+    load()
+    const id = setInterval(load, 30_000)
+    return () => { ctrl.abort(); clearInterval(id) }
+  }, [coin])
+  const ch = stats?.change24hPct ?? 0
+  return (
+    <button className="side-row" onClick={onClick}>
+      <img src={COIN_LOGO[coin]} alt="" style={{ width: 20, height: 20, objectFit: 'contain', flexShrink: 0 }} />
+      <span className="side-row-name" style={{ fontWeight: 700 }}>{coin}</span>
+      <span className="side-num" style={{ color: '#71767B' }}>
+        {stats ? `$${stats.price.toLocaleString('en-US', { maximumFractionDigits: stats.price >= 1000 ? 0 : 2 })}` : ''}
+      </span>
+      <span className="side-num" style={{ marginLeft: 'auto', fontWeight: 600, color: ch >= 0 ? '#00C805' : '#F4212E' }}>
+        {stats ? `${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%` : ''}
+      </span>
+    </button>
   )
 }
 
@@ -118,48 +143,33 @@ export default function DesktopShell() {
             )
           })}
 
-          <div className="desk-sep" />
+          <div className="side-card">
+            <Section label="Boards">
+              {CURATED_BOARDS.map((b) => (
+                <button
+                  key={b.slug}
+                  className={`side-row${activeBoard === b.slug ? ' active' : ''}`}
+                  onClick={() => navigate(`/feed?board=${b.slug}`)}
+                >
+                  <span className="side-hash">#</span>
+                  <span className="side-row-name">{b.slug}</span>
+                </button>
+              ))}
+            </Section>
+          </div>
 
-          <Section label="Boards">
-            {CURATED_BOARDS.map((b) => (
-              <button
-                key={b.slug}
-                className={`desk-nav-item${activeBoard === b.slug ? ' active' : ''}`}
-                onClick={() => navigate(`/feed?board=${b.slug}`)}
-              >
-                <div style={{ width: 28, height: 28, borderRadius: 14, background: '#1C1C22', border: '1px solid #2A2A32', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Hash size={14} color="#B0B0C0" />
-                </div>
-                {b.slug}
-              </button>
-            ))}
-          </Section>
+          <div className="side-card">
+            <Section label="Jupiter Perps">
+              {PERP_MARKETS.map((coin) => (
+                <PerpRow key={coin} coin={coin} onClick={() => openTrade({ coin, side: 'long', leverage: 5 })} />
+              ))}
+            </Section>
+          </div>
 
-          <div className="desk-sep" />
-
-          <Section label="Jupiter Perps">
-            {PERP_MARKETS.map((coin) => (
-              <button key={coin} className="desk-nav-item" onClick={() => openTrade({ coin, side: 'long', leverage: 5 })}>
-                <div style={{ width: 28, height: 28, borderRadius: 8, background: '#16161B', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-                  <img src={COIN_LOGO[coin]} alt="" style={{ width: 20, height: 20, objectFit: 'contain' }} />
-                </div>
-                {coin}-PERP
-              </button>
-            ))}
-          </Section>
-
-          <div className="desk-sep" />
-
-          <div style={{
-            margin: '8px 0 0', padding: '12px 14px', borderRadius: 12,
-            background: 'linear-gradient(135deg, rgba(111,214,255,0.08), rgba(255,155,214,0.08))',
-            border: '1px solid rgba(169,180,255,0.18)',
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#EDEDF0', fontSize: 13, fontWeight: 700 }}>
-              <ShieldCheck size={16} /> No position, no post
-            </div>
-            <div style={{ fontSize: 12, color: '#8E8E93', marginTop: 6, lineHeight: '17px' }}>
-              Every post is backed by a live Jupiter perp of at least ${MIN_POSITION_USD}. Jeets stay out.
+          <div className="side-card" style={{ padding: '14px 16px' }}>
+            <div style={{ color: '#E7E9EA', fontSize: 15, fontWeight: 700 }}>No position, no post</div>
+            <div style={{ fontSize: 13, color: '#71767B', marginTop: 4, lineHeight: '18px' }}>
+              Every post is backed by at least ${MIN_POSITION_USD} in live Jupiter perps or prediction bets.
             </div>
           </div>
         </aside>
