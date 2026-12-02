@@ -4,7 +4,7 @@ import { PrivyProvider } from '@privy-io/react-auth'
 import './index.css'
 import App from './App'
 
-const PRIVY_APP_ID = import.meta.env.VITE_PRIVY_APP_ID ?? ''
+const PRIVY_APP_ID = import.meta.env.VITE_PRIVY_APP_ID ?? 'clplaceholder'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -15,7 +15,6 @@ createRoot(document.getElementById('root')!).render(
         appearance: {
           theme: 'dark',
           accentColor: '#FFFFFF',
-          logo: undefined,
         },
         embeddedWallets: {
           createOnLogin: 'users-without-wallets',
