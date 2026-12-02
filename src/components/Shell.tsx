@@ -1,5 +1,9 @@
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Home, Search, Bell, User, Wallet } from 'lucide-react'
+import { useIsDesktop } from '@/lib/useIsDesktop'
+import { useComposerStore } from '@/stores/useComposerStore'
+import PostComposer from './PostComposer'
+import DesktopShell from './desktop/DesktopShell'
 
 const TABS = [
   { path: '/feed',          icon: Home,   label: 'Feed' },
@@ -10,6 +14,19 @@ const TABS = [
 ]
 
 export default function Shell() {
+  const isDesktop = useIsDesktop()
+  const composerOpen = useComposerStore((s) => s.open)
+  const composerBoard = useComposerStore((s) => s.board)
+  const closeComposer = useComposerStore((s) => s.close)
+  return (
+    <>
+      {isDesktop ? <DesktopShell /> : <MobileShell />}
+      {composerOpen && <PostComposer boardSlug={composerBoard} onClose={closeComposer} />}
+    </>
+  )
+}
+
+function MobileShell() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
 

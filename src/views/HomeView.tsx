@@ -1,15 +1,16 @@
-import { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ChevronDown } from 'lucide-react'
+import { Fragment, useState, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { ChevronDown, Plus, Hash } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { CURATED_BOARDS } from '@/constants/boards'
-import type { ForumThread } from '@/constants/models'
 import PostCard from '@/components/PostCard'
-import PostComposer from '@/components/PostComposer'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { useVoteStore } from '@/stores/useVoteStore'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { rankAndFilterPosts } from '@/lib/ranking'
+import { postHasPosition } from '@/lib/postGate'
+import { useIsDesktop } from '@/lib/useIsDesktop'
+import { useComposerStore } from '@/stores/useComposerStore'
 
 type Channel =
   | { kind: 'feed'; id: 'foryou' | 'tracked' }
@@ -20,8 +21,16 @@ function capitalize(s: string) {
 }
 
 export default function HomeView() {
-  const [channel, setChannel] = useState<Channel>({ kind: 'feed', id: 'foryou' })
-  const [composing, setComposing] = useState(false)
+  const isDesktop = useIsDesktop()
+  const [params, setParams] = useSearchParams()
+  const boardParam = params.get('board')
+  const [feedId, setFeedId] = useState<'foryou' | 'tracked'>('foryou')
+  const channel: Channel = boardParam ? { kind: 'board', slug: boardParam } : { kind: 'feed', id: feedId }
+  const setChannel = (c: Channel) => {
+    if (c.kind === 'board') setParams({ board: c.slug })
+    else { setFeedId(c.id); setParams({}) }
+  }
+  const showComposer = useComposerStore((s) => s.show)
 
   const posts = useFeedStore((s) => s.posts)
   const loading = useFeedStore((s) => s.loading)
@@ -38,16 +47,11 @@ export default function HomeView() {
     if (keys.length) loadVotes(keys, username)
   }, [posts.length])
 
-  const boardPosts = (() => {
-    if (channel.kind === 'board') {
-      return posts.filter((p) => p.threadSlug === channel.slug && !p.replyTo)
-    }
-    return posts.filter((p) => !p.replyTo)
-  })()
+  // No position, no post: only position-backed posts reach the feed.
+  const boardPosts = posts.filter((p) =>
+    !p.replyTo && postHasPosition(p) && (channel.kind !== 'board' || p.threadSlug === channel.slug))
 
   const ranked = rankAndFilterPosts(boardPosts, { upvotes, downvotes }, { sort: 'hot', holdersOnly: false })
-
-  const activeBoard = channel.kind === 'board' ? channel.slug : null
 
   return (
     <div style={{ minHeight: '100%', backgroundColor: C.screen }}>
@@ -57,9 +61,26 @@ export default function HomeView() {
         backgroundColor: 'rgba(6,6,7,0.95)',
         backdropFilter: 'blur(12px)',
         WebkitBackdropFilter: 'blur(12px)',
-        paddingTop: 'var(--safe-top)',
+        paddingTop: isDesktop ? 12 : 'var(--safe-top)',
       }}>
-        <div style={{
+        {isDesktop && channel.kind === 'board' && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 16px 14px', borderBottom: `1px solid ${C.divider}` }}>
+            <div style={{ width: 44, height: 44, borderRadius: 22, background: '#1C1C22', border: '1px solid #2A2A32', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Hash size={20} color="#EDEDF0" />
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 22, fontWeight: 800, color: '#fff', letterSpacing: -0.4 }}>#{channel.slug}</div>
+              <div style={{ fontSize: 12.5, color: C.secondary }}>{ranked.length} position-backed posts</div>
+            </div>
+            <button
+              onClick={() => showComposer(channel.slug)}
+              style={{ display: 'flex', alignItems: 'center', gap: 6, height: 36, padding: '0 16px', borderRadius: 999, background: '#fff', color: '#000', border: 'none', fontWeight: 700, fontSize: 13.5, cursor: 'pointer', fontFamily: 'inherit' }}
+            >
+              <Plus size={16} /> Post
+            </button>
+          </div>
+        )}
+        {!(isDesktop && channel.kind === 'board') && <div style={{
           display: 'flex', overflowX: 'auto', scrollbarWidth: 'none',
           borderBottom: `1px solid ${C.divider}`,
           paddingLeft: 4, paddingRight: 4,
@@ -111,8 +132,8 @@ export default function HomeView() {
             </span>
           </button>
 
-          {/* Board tabs */}
-          {CURATED_BOARDS.map((board) => {
+          {/* Board tabs (desktop uses the sidebar) */}
+          {!isDesktop && CURATED_BOARDS.map((board) => {
             const active = channel.kind === 'board' && channel.slug === board.slug
             const label = `#${capitalize(board.slug)}`
             return (
@@ -136,7 +157,7 @@ export default function HomeView() {
               </button>
             )
           })}
-        </div>
+        </div>}
       </div>
 
       {/* Feed */}
@@ -151,20 +172,18 @@ export default function HomeView() {
       ) : ranked.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center', color: C.secondary, fontSize: 14 }}>No posts yet.</div>
       ) : (
-        <div>
-          {ranked.map((post) => (
-            <PostCard
-              key={post.no}
-              post={post}
-              showMarket
-              onSelectBoard={(slug) => setChannel({ kind: 'board', slug })}
-            />
+        <div style={isDesktop ? { paddingTop: 8 } : undefined}>
+          {ranked.map((post, i) => (
+            <Fragment key={post.no}>
+              {isDesktop && i > 0 && <div className="post-sep" />}
+              <PostCard
+                post={post}
+                showMarket
+                onSelectBoard={(slug) => setChannel({ kind: 'board', slug })}
+              />
+            </Fragment>
           ))}
         </div>
-      )}
-
-      {composing && (
-        <PostComposer boardSlug={activeBoard ?? 'misc'} onClose={() => setComposing(false)} />
       )}
     </div>
   )

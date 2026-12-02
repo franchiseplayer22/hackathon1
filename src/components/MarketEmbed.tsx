@@ -93,11 +93,7 @@ export default function MarketEmbed({
     ? (resolvedSidePrice - calledAt) / calledAt * 100
     : null
 
-  const borderStyle = cardVariant === 'chrome'
-    ? { border: '1.5px solid rgba(80,180,255,0.4)', boxShadow: '0 0 14px rgba(80,180,255,0.18)' }
-    : cardVariant === 'rekt'
-      ? { border: '1.5px solid rgba(220,30,40,0.55)', boxShadow: '0 0 12px rgba(220,30,40,0.22)' }
-      : { border: '1px solid rgba(255,255,255,0.07)' }
+  const variantClass = cardVariant === 'chrome' ? 'chrome-card' : cardVariant === 'rekt' ? 'rekt-card' : 'standard-card'
 
   const handleOpen = (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -112,8 +108,8 @@ export default function MarketEmbed({
   return (
     <div
       onClick={handleOpen}
-      className="pressable"
-      style={{ backgroundColor: '#0D0D10', borderRadius: 12, marginTop: 10, cursor: 'pointer', overflow: 'hidden', ...borderStyle }}
+      className={`pressable ${variantClass}`}
+      style={{ backgroundColor: cardVariant === 'standard' ? '#0D0D10' : undefined, borderRadius: 12, marginTop: 10, cursor: 'pointer', overflow: 'hidden' }}
     >
       {/* Header row: thumb | category+question | chevron */}
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 10px 8px' }}>

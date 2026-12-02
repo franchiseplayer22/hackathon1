@@ -17,11 +17,9 @@ const DOWN_COLOR = '#7193FF'
 
 const HL_LONG_COLOR  = '#00C805'
 const HL_SHORT_COLOR = '#EB2E2B'
-const HL_LONG_BTN    = '#15994E'
-const HL_SHORT_BTN   = '#C93B44'
 const GEIST = "'Geist', system-ui, sans-serif"
 
-const COIN_LOGO: Record<string, string> = {
+export const COIN_LOGO: Record<string, string> = {
   SOL:  'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
   ETH:  'https://assets.coingecko.com/coins/images/279/small/ethereum.png',
   BTC:  'https://assets.coingecko.com/coins/images/1/small/bitcoin.png',
@@ -44,7 +42,7 @@ function fmtPerpPx(px: number): string {
   return `$${px.toFixed(4)}`
 }
 
-function fmtPerpPnl(pnl: number): string {
+export function fmtPerpPnl(pnl: number): string {
   const abs = Math.abs(pnl)
   const sign = pnl >= 0 ? '+' : '-'
   return abs >= 10 ? `${sign}$${Math.round(abs).toLocaleString('en-US')}` : `${sign}$${abs.toFixed(2)}`
@@ -55,7 +53,7 @@ function fmtPositionUsd(usd: number): string {
   return usd >= 10 ? `$${Math.round(usd).toLocaleString('en-US')}` : `$${usd.toFixed(2)}`
 }
 
-function relativeTime(d: Date | string): string {
+export function relativeTime(d: Date | string): string {
   const secs = Math.max(1, Math.floor((Date.now() - new Date(d).getTime()) / 1000))
   if (secs < 60) return `${secs}s`
   const m = Math.floor(secs / 60)
@@ -87,17 +85,13 @@ function JupPerpEmbed({ hl, cardVariant }: { hl: NonNullable<Post['jupPosition']
 
   const logoUrl = COIN_LOGO[hl.coin.toUpperCase()]
 
-  const borderStyle = cardVariant === 'chrome'
-    ? { border: '1.5px solid rgba(80,180,255,0.4)', boxShadow: '0 0 14px rgba(80,180,255,0.18)' }
-    : cardVariant === 'rekt'
-      ? { border: '1.5px solid rgba(220,30,40,0.55)', boxShadow: '0 0 12px rgba(220,30,40,0.22)' }
-      : { border: '1px solid rgba(255,255,255,0.07)' }
+  const variantClass = cardVariant === 'chrome' ? 'chrome-card' : cardVariant === 'rekt' ? 'rekt-card' : 'standard-card'
 
   return (
     <div
       onClick={(e) => { e.stopPropagation(); navigate(`/market/jup-${hl.coin.toLowerCase()}`) }}
-      className="pressable"
-      style={{ backgroundColor: '#0D0D10', borderRadius: 12, marginTop: 10, overflow: 'hidden', cursor: 'pointer', ...borderStyle }}
+      className={`pressable ${variantClass}`}
+      style={{ backgroundColor: cardVariant === 'standard' ? '#0D0D10' : undefined, borderRadius: 12, marginTop: 10, overflow: 'hidden', cursor: 'pointer' }}
     >
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: 10 }}>
@@ -148,17 +142,11 @@ function JupPerpEmbed({ hl, cardVariant }: { hl: NonNullable<Post['jupPosition']
 
       {/* Pills */}
       <div style={{ display: 'flex', gap: 8, padding: '4px 10px 10px' }}>
-        <button
-          onClick={(e) => { e.stopPropagation(); navigate(`/market/jup-${hl.coin.toLowerCase()}?side=long`) }}
-          style={{ flex: 1, paddingTop: 8, paddingBottom: 8, borderRadius: 999, border: `1.5px solid ${HL_LONG_BTN}`, background: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-        >
-          <span style={{ fontSize: 13, fontWeight: 600, color: HL_LONG_BTN, letterSpacing: -0.1 }}>Long {hl.coin}</span>
+        <button className="pill-btn pill-long" onClick={(e) => { e.stopPropagation(); navigate(`/market/jup-${hl.coin.toLowerCase()}?side=long`) }}>
+          Long {hl.coin}
         </button>
-        <button
-          onClick={(e) => { e.stopPropagation(); navigate(`/market/jup-${hl.coin.toLowerCase()}?side=short`) }}
-          style={{ flex: 1, paddingTop: 8, paddingBottom: 8, borderRadius: 999, border: `1.5px solid ${HL_SHORT_BTN}`, background: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-        >
-          <span style={{ fontSize: 13, fontWeight: 600, color: HL_SHORT_BTN, letterSpacing: -0.1 }}>Short {hl.coin}</span>
+        <button className="pill-btn pill-short" onClick={(e) => { e.stopPropagation(); navigate(`/market/jup-${hl.coin.toLowerCase()}?side=short`) }}>
+          Short {hl.coin}
         </button>
       </div>
     </div>
@@ -219,7 +207,7 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
   return (
     <div
       onClick={() => navigate(`/post/${post.no}`)}
-      className="pressable"
+      className="pressable post-card"
       style={{ backgroundColor: '#09090B', padding: 14, cursor: 'pointer' }}
     >
       <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
