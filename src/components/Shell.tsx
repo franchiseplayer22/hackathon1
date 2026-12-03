@@ -37,14 +37,23 @@ function MobileShell() {
   const isReels = pathname === '/reels' || pathname.startsWith('/reels/')
 
   return (
-    <div className="app-shell" style={{ position: 'relative' }}>
+    <div className="app-shell" style={{ position: 'relative', background: isReels ? '#000' : undefined }}>
       <div
         className="scroll-view"
-        style={isReels ? { paddingBottom: 0, overflow: 'hidden' } : { paddingBottom: 90 }}
+        style={isReels ? { paddingBottom: 0, overflow: 'hidden', flex: 1, minHeight: 0, background: '#000' } : { paddingBottom: 90 }}
       >
         <Outlet />
       </div>
-      <nav style={{
+      <nav style={isReels ? {
+        position: 'relative',
+        flexShrink: 0,
+        width: '100%',
+        display: 'flex',
+        backgroundColor: '#050505',
+        borderTop: '0.5px solid rgba(255,255,255,0.08)',
+        padding: '6px 0 calc(8px + var(--safe-bottom))',
+        zIndex: 20,
+      } : {
         position: 'absolute',
         bottom: 'calc(14px + var(--safe-bottom))',
         left: '50%',
