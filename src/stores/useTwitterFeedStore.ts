@@ -18,7 +18,7 @@ export interface MatchedTweet extends PortedTweet {
   matchedPerp?: JupCoin | null
 }
 
-const LOCAL_CACHE_KEY = 'yuso_twitter_wire_v1'
+const LOCAL_CACHE_KEY = 'yuso_twitter_wire_v2'
 const REFRESH_COOLDOWN_MS = 90_000
 
 function extractStatusId(url: string): string | null {
@@ -199,14 +199,24 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
           if (!force && prev?.matchedMarket && !tweet.matchedMarketId) {
             return { ...tweet, matchedMarket: prev.matchedMarket, matchedPerp: prev.matchedPerp }
           }
+          const isGrokVerified = tweet.source === 'grok-reels-video'
+          // Drop stale low-confidence matches (e.g. old 2.5 fuzzy fallback written before strict matching)
+          const trustedMarketId =
+            tweet.matchedMarketId && (tweet.matchScore == null || tweet.matchScore >= 5)
+              ? tweet.matchedMarketId
+              : null
+          // For Grok-curated video reels: ONLY trust Grok's explicit match (or manual user match),
+          // never let client-side keyword search hallucinate unrelated markets onto unmatched clips.
+          if (isGrokVerified && !trustedMarketId && !tweet.matchedPerpCoin) {
+            return { ...tweet, matchedMarket: null, matchedMarketId: null, matchedPerp: null }
+          }
           const res = await matchTweetToJupiter({
             body: tweet.body,
             category: tweet.category,
-            cachedMarketId: tweet.matchedMarketId,
+            cachedMarketId: trustedMarketId,
             cachedPerpCoin: tweet.matchedPerpCoin,
             pool: jupPool,
-            // Remote Jupiter search fallback on top 16 items so videos & wire tweets both get live matches
-            allowRemoteSearch: idx < 16,
+            allowRemoteSearch: !isGrokVerified && idx < 12,
           })
           return {
             ...tweet,
@@ -226,7 +236,8 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
         lastRefreshedAt: Date.now(),
       })
       saveLocalCache(matched)
-      upsertTweetsToSupabase(matched)
+      // Never let the browser overwrite Grok's server-side video rows in Supabase
+      upsertTweetsToSupabase(matched.filter((t) => t.source !== 'grok-reels-video'))
     } catch (e: any) {
       set({
         loading: false,

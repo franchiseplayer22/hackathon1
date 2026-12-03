@@ -381,9 +381,11 @@ async function matchVideosToJupMarkets(
 
   const prompt = [
     'You are a strict relevance filter for a Solana prediction market & perps Reels feed.',
-    'Match a video tweet to a Jupiter marketId ONLY if watching the clip gives a trader actionable info that moves that market.',
-    'NEVER match on weak shared words or unrelated cities/names. Default marketId to null if nothing truly fits.',
-    'Also set perpCoin to "SOL", "ETH", or "BTC" ONLY if the video directly moves that asset (otherwise null).',
+    'Match a video tweet to a Jupiter marketId ONLY if watching the clip gives a trader directly actionable info that moves that exact market.',
+    'HARD RULES:',
+    '- NEVER match war/geopolitics/politics/crypto/news tweets to sports or esports markets (or vice versa).',
+    '- NEVER match on weak shared words, random cities, or loose analogies. Default marketId to null unless the match is an obvious 9/10+ direct hit.',
+    '- Set perpCoin to "SOL", "ETH", or "BTC" ONLY if the video directly discusses or moves that crypto asset (otherwise null).',
     '',
     'LIVE JUPITER MARKETS:',
     marketLines,

@@ -60,20 +60,36 @@ const ALIAS_MAP: Record<string, string[]> = {
   okc: ['thunder', 'okc', 'nba'],
   arsenal: ['arsenal', 'premier', 'league'],
   liverpool: ['liverpool', 'premier', 'league'],
-  iran: ['iran', 'israel', 'ceasefire', 'middle', 'east'],
-  israel: ['israel', 'iran', 'gaza', 'ceasefire'],
-  ukraine: ['ukraine', 'russia', 'ceasefire'],
-  russia: ['russia', 'ukraine', 'putin'],
+  iran: ['iran', 'israel', 'ceasefire', 'middle', 'east', 'strike'],
+  israel: ['israel', 'iran', 'gaza', 'ceasefire', 'lebanon', 'hezbollah'],
+  lebanon: ['lebanon', 'beirut', 'israel', 'hezbollah', 'ceasefire'],
+  beirut: ['beirut', 'lebanon', 'israel', 'hezbollah'],
+  hezbollah: ['hezbollah', 'lebanon', 'beirut', 'israel'],
+  gaza: ['gaza', 'israel', 'hamas', 'ceasefire'],
+  hamas: ['hamas', 'gaza', 'israel', 'ceasefire'],
+  ukraine: ['ukraine', 'russia', 'ceasefire', 'zelensky'],
+  russia: ['russia', 'ukraine', 'putin', 'ceasefire'],
+  oil: ['oil', 'crude', 'wti', 'brent', 'opec'],
+  crude: ['crude', 'oil', 'wti', 'brent'],
+  wti: ['wti', 'oil', 'crude'],
+  gold: ['gold', 'xau'],
+  xrp: ['xrp', 'ripple'],
+  doge: ['doge', 'dogecoin'],
 }
 
 const HIGH_WEIGHT_ENTITIES = new Set([
-  'bitcoin', 'btc', 'ethereum', 'eth', 'solana', 'sol', 'trump', 'biden',
-  'powell', 'fed', 'fomc', 'cpi', 'inflation', 'recession', 'tariff', 'tariffs',
-  'openai', 'anthropic', 'claude', 'nvidia', 'tesla', 'spacex', 'apple', 'meta',
-  'iran', 'israel', 'ukraine', 'russia', 'china', 'ceasefire', 'senate', 'election',
-  'chiefs', 'mahomes', 'lakers', 'celtics', 'thunder', 'nba', 'nfl', 'ufc',
-  'superbowl', 'bowl', 'arsenal', 'liverpool', 'etf', 'sec', 'rate', 'cut',
+  'bitcoin', 'btc', 'ethereum', 'eth', 'solana', 'sol', 'xrp', 'doge', 'dogecoin', 'bnb', 'sui',
+  'trump', 'biden', 'vance', 'newsom', 'desantis', 'aoc', 'powell', 'fed', 'fomc', 'cpi', 'inflation',
+  'recession', 'tariff', 'tariffs', 'gdp', 'shutdown', 'treasury', 'oil', 'crude', 'wti', 'gold',
+  'openai', 'anthropic', 'claude', 'nvidia', 'nvda', 'tesla', 'tsla', 'spacex', 'apple', 'meta', 'google', 'tiktok',
+  'iran', 'israel', 'lebanon', 'beirut', 'hezbollah', 'gaza', 'hamas', 'ukraine', 'russia', 'putin', 'zelensky',
+  'china', 'taiwan', 'venezuela', 'greenland', 'ceasefire', 'senate', 'election', 'nato',
+  'chiefs', 'mahomes', 'lakers', 'celtics', 'thunder', 'knicks', 'warriors', 'dodgers', 'yankees',
+  'nba', 'nfl', 'mlb', 'nhl', 'ufc', 'f1', 'superbowl', 'arsenal', 'liverpool', 'madrid', 'barcelona',
+  'etf', 'sec', 'coinbase', 'binance', 'microstrategy', 'rate', 'cut', 'oscar', 'oscars', 'grammy', 'gta',
 ])
+
+const SPORTS_CATS = new Set(['sports', 'esports'])
 
 function tokenize(text: string): string[] {
   const cleaned = text
@@ -146,52 +162,74 @@ function scoreEvent(tweetTokens: string[], tweetCategory: string, ev: PredEvent)
   const openMarkets = ev.markets.filter((m) => m.status === 'open')
   if (openMarkets.length === 0) return { score: 0, market: null }
 
-  const titleTokens = new Set(tokenize(`${ev.title} ${ev.subtitle} ${ev.category}`))
+  const evCat = ev.category.toLowerCase()
+  // Hard category firewall: never match non-sports/geopolitics/crypto tweets to sports or esports markets
+  if (SPORTS_CATS.has(evCat) && tweetCategory !== 'sports') {
+    return { score: 0, market: null }
+  }
+  if (tweetCategory === 'sports' && !SPORTS_CATS.has(evCat)) {
+    return { score: 0, market: null }
+  }
+
+  const titleTokens = new Set(tokenize(`${ev.title} ${ev.subtitle}`))
   let baseScore = 0
   let matchedEntities = 0
+  let matchedTokenCount = 0
 
   for (const tok of tweetTokens) {
     if (titleTokens.has(tok)) {
-      const weight = HIGH_WEIGHT_ENTITIES.has(tok) ? 3.2 : 1.4
-      baseScore += weight
-      if (HIGH_WEIGHT_ENTITIES.has(tok)) matchedEntities++
+      const isEntity = HIGH_WEIGHT_ENTITIES.has(tok)
+      baseScore += isEntity ? 3.2 : 1.4
+      matchedTokenCount++
+      if (isEntity) matchedEntities++
     }
   }
 
   // Score individual submarkets too so multi-outcome events pick the exact right contract
   let bestSub = openMarkets[0]
-  let bestSubScore = -1
+  let bestSubScore = 0
+  let bestSubEntities = 0
   for (const m of openMarkets) {
     const mTokens = new Set(tokenize(m.title))
     let s = 0
+    let ents = 0
     for (const tok of tweetTokens) {
-      if (mTokens.has(tok)) s += HIGH_WEIGHT_ENTITIES.has(tok) ? 3.5 : 1.5
+      if (mTokens.has(tok)) {
+        const isEntity = HIGH_WEIGHT_ENTITIES.has(tok)
+        s += isEntity ? 3.5 : 1.4
+        if (isEntity) ents++
+      }
     }
     if (s > bestSubScore) {
       bestSubScore = s
+      bestSubEntities = ents
       bestSub = m
     }
   }
 
-  let total = baseScore + Math.max(0, bestSubScore)
+  // Require real semantic overlap: at least 1 high-signal entity OR 3 distinct overlapping tokens
+  const totalEntities = matchedEntities + bestSubEntities
+  if (totalEntities === 0 && matchedTokenCount < 3) {
+    return { score: 0, market: null }
+  }
+
+  let total = baseScore + bestSubScore
   if (total <= 0) return { score: 0, market: null }
 
   // Category alignment bonus
-  const evCat = ev.category.toLowerCase()
   if (
     (tweetCategory === 'macro' && evCat === 'economics') ||
     tweetCategory === evCat
   ) {
-    total += 1.2
+    total += 1.0
   }
 
-  // Slight volume tie-breaker so liquid, active Jupiter markets beat obscure ones
-  if (ev.volumeUsd > 100_000) total += 0.4
-  if (ev.volumeUsd > 1_000_000) total += 0.4
-  if (matchedEntities >= 2) total += 1.5
+  if (ev.volumeUsd > 100_000) total += 0.3
+  if (ev.volumeUsd > 1_000_000) total += 0.3
+  if (totalEntities >= 2) total += 1.5
 
   const market =
-    openMarkets.length === 1 || bestSubScore >= 1.5
+    openMarkets.length === 1 || bestSubScore >= 2.8
       ? toMarketRef(bestSub, ev)
       : eventToMarketRef(ev)
 
@@ -249,10 +287,11 @@ export async function matchTweetToJupiter(opts: {
     }
   }
 
-  // 3) If weak local match and remote search allowed (e.g. newly imported tweet), query Jupiter search directly
-  if (bestScore < 3.5 && opts.allowRemoteSearch) {
+  // 3) Remote Jupiter search fallback — ONLY accept if scoreEvent confirms genuine entity/topic overlap
+  // (NEVER blindly attach searched[0] when nothing actually matched!)
+  if (bestScore < 4.5 && opts.allowRemoteSearch) {
     const q = buildSearchQuery(opts.body)
-    if (q.length >= 2) {
+    if (q.length >= 3) {
       try {
         const searched = await searchEvents(q, 8)
         for (const ev of searched) {
@@ -262,23 +301,12 @@ export async function matchTweetToJupiter(opts: {
             bestMarket = res.market
           }
         }
-        // If Jupiter search itself returned a strong open event even with synonym wording, use top open event
-        if (!bestMarket && searched.length > 0) {
-          for (const ev of searched) {
-            const ref = eventToMarketRef(ev)
-            if (ref) {
-              bestMarket = ref
-              bestScore = 2.5
-              break
-            }
-          }
-        }
       } catch {}
     }
   }
 
-  // Require minimum confidence threshold so random tweets don't get nonsensical matches
-  if (bestScore < 2.2) {
+  // Strict confidence threshold so random tweets never get nonsensical matches
+  if (bestScore < 4.2) {
     return { market: null, perpCoin, score: 0 }
   }
 
