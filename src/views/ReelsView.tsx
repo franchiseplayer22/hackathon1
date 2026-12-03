@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  RefreshCw, Link2, Check, X,
-  SlidersHorizontal, Volume2, VolumeX, Play, Pause,
+  RefreshCw, Link2, Check, ExternalLink, Search, X,
+  SlidersHorizontal, ChevronUp, ChevronDown, Volume2, VolumeX, Play, Pause,
 } from 'lucide-react'
+import { C } from '@/constants/tokens'
+import type { MarketRef } from '@/constants/models'
 import { useTwitterFeedStore, type MatchedTweet } from '@/stores/useTwitterFeedStore'
 import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
 import { usePredictSheetStore } from '@/stores/usePredictSheetStore'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 import type { WireCategory } from '@/lib/twitterFeed'
 import { COIN_LOGO, relativeTime } from '@/components/PostCard'
-import { fetchEvent, type PredEvent, type PredMarket } from '@/lib/jupPredict'
-import TwitterFeedPanel from '@/components/TwitterFeedPanel'
+import MarketEmbed from '@/components/MarketEmbed'
+import { fetchEvent, searchEvents, eventToMarketRef, toMarketRef, type PredEvent, type PredMarket } from '@/lib/jupPredict'
 
 const GEIST = "'Geist', system-ui, sans-serif"
 
@@ -28,6 +30,14 @@ const CATEGORIES: Array<{ id: WireCategory; label: string }> = [
   { id: 'macro',    label: 'Macro' },
   { id: 'tech',     label: 'Tech' },
 ]
+
+function XMark({ size = 12 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  )
+}
 
 function getProxiedVideoUrl(rawUrl: string): string {
   if (rawUrl.includes('video.twimg.com') && typeof window !== 'undefined' && window.location.hostname !== 'localhost') {
@@ -48,7 +58,856 @@ function yesProbOf(m: PredMarket): number {
   return Math.max(0.01, Math.min(0.99, p))
 }
 
-function ReelSlide({
+// ═══════════════════════════════════════════════════════════════════════════════
+// DESKTOP: 1-post-at-a-time snap Reels (mixes videos + regular tweets, markets only, minimized captions)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function DesktopVideoPlayer({
+  rawUrl,
+  poster,
+  isActive,
+  shouldPreload,
+  muted,
+  onToggleMute,
+}: {
+  rawUrl: string
+  poster?: string | null
+  isActive: boolean
+  shouldPreload: boolean
+  muted: boolean
+  onToggleMute: () => void
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const [src, setSrc] = useState(() => getProxiedVideoUrl(rawUrl))
+  const [paused, setPaused] = useState(false)
+  const [progress, setProgress] = useState(0)
+
+  useEffect(() => {
+    setSrc(getProxiedVideoUrl(rawUrl))
+  }, [rawUrl])
+
+  const tryPlay = useCallback(() => {
+    const v = videoRef.current
+    if (!v || !isActive || paused) return
+    v.muted = muted
+    v.play().catch(() => {
+      if (!v.muted) {
+        v.muted = true
+        v.play().catch(() => {})
+      }
+    })
+  }, [isActive, paused, muted])
+
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    v.defaultMuted = muted
+    v.muted = muted
+  }, [muted])
+
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    if (isActive && !paused) {
+      if (v.readyState >= 2) tryPlay()
+      else { v.load(); tryPlay() }
+    } else {
+      v.pause()
+      if (!isActive) {
+        v.currentTime = 0
+        setPaused(false)
+      }
+    }
+  }, [isActive, paused, src, tryPlay])
+
+  function togglePlay() {
+    const v = videoRef.current
+    if (!v) return
+    if (v.paused || v.ended) {
+      setPaused(false)
+      v.muted = muted
+      v.play().catch(() => { v.muted = true; v.play().catch(() => {}) })
+    } else {
+      setPaused(true)
+      v.pause()
+    }
+  }
+
+  return (
+    <div
+      onClick={togglePlay}
+      style={{
+        position: 'relative',
+        borderRadius: 14,
+        overflow: 'hidden',
+        backgroundColor: '#000',
+        border: '1px solid rgba(255,255,255,0.08)',
+        cursor: 'pointer',
+        maxHeight: 350,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+      }}
+    >
+      <video
+        ref={videoRef}
+        src={src}
+        poster={poster ?? undefined}
+        autoPlay={isActive}
+        loop
+        playsInline
+        muted={muted}
+        preload={isActive || shouldPreload ? 'auto' : 'metadata'}
+        onLoadedData={tryPlay}
+        onCanPlay={tryPlay}
+        onCanPlayThrough={tryPlay}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget
+          if (v.duration > 0) setProgress((v.currentTime / v.duration) * 100)
+        }}
+        onError={() => {
+          if (src !== rawUrl && rawUrl) setSrc(rawUrl)
+        }}
+        style={{
+          width: '100%',
+          maxHeight: 350,
+          objectFit: 'contain',
+          display: 'block',
+          backgroundColor: '#000',
+        }}
+      />
+
+      {paused && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'rgba(0,0,0,0.28)',
+          }}
+        >
+          <div style={{
+            width: 50, height: 50, borderRadius: '50%',
+            backgroundColor: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}>
+            <Play size={20} color="#fff" fill="#fff" style={{ marginLeft: 2 }} />
+          </div>
+        </div>
+      )}
+
+      <button
+        onClick={(e) => { e.stopPropagation(); onToggleMute() }}
+        aria-label={muted ? 'Unmute' : 'Mute'}
+        style={{
+          position: 'absolute',
+          right: 10,
+          bottom: 12,
+          width: 34,
+          height: 34,
+          borderRadius: '50%',
+          backgroundColor: 'rgba(0,0,0,0.68)',
+          backdropFilter: 'blur(8px)',
+          border: '1px solid rgba(255,255,255,0.16)',
+          color: '#fff',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: 'pointer',
+        }}
+      >
+        {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+      </button>
+
+      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 2.5, backgroundColor: 'rgba(255,255,255,0.14)' }}>
+        <div style={{ height: '100%', width: `${progress}%`, backgroundColor: '#fff', transition: 'width 0.14s linear' }} />
+      </div>
+    </div>
+  )
+}
+
+function DesktopReelSlide({
+  tweet,
+  index,
+  total,
+  isActive,
+  shouldPreload,
+  muted,
+  onToggleMute,
+  registerRef,
+}: {
+  tweet: MatchedTweet
+  index: number
+  total: number
+  isActive: boolean
+  shouldPreload: boolean
+  muted: boolean
+  onToggleMute: () => void
+  registerRef: (el: HTMLElement | null) => void
+}) {
+  const openTrade = useTradeSheetStore((s) => s.open)
+  const setManualMarket = useTwitterFeedStore((s) => s.setManualMarket)
+
+  const [captionExpanded, setCaptionExpanded] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [results, setResults] = useState<MarketRef[]>([])
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => {
+    if (!isActive) {
+      setCaptionExpanded(false)
+      setPickerOpen(false)
+    }
+  }, [isActive])
+
+  useEffect(() => {
+    if (!pickerOpen) return
+    clearTimeout(timer.current)
+    const q = query.trim()
+    if (!q) { setResults([]); return }
+    timer.current = setTimeout(async () => {
+      setSearching(true)
+      try {
+        const events = await searchEvents(q, 8)
+        const refs: MarketRef[] = []
+        for (const ev of events) {
+          const open = ev.markets.filter((m) => m.status === 'open')
+          if (open.length === 1) refs.push(toMarketRef(open[0], ev))
+          else {
+            const ref = eventToMarketRef(ev)
+            if (ref) refs.push(ref)
+          }
+        }
+        setResults(refs.slice(0, 6))
+      } catch {
+        setResults([])
+      } finally {
+        setSearching(false)
+      }
+    }, 280)
+    return () => clearTimeout(timer.current)
+  }, [query, pickerOpen])
+
+  const initial = (tweet.authorName || tweet.authorHandle || 'X').trim()[0]?.toUpperCase() || 'X'
+  const perpCoin = tweet.matchedPerp ?? tweet.matchedPerpCoin ?? null
+  const hasVideo = Boolean(tweet.videoUrl)
+
+  return (
+    <section
+      ref={registerRef}
+      data-reel-index={index}
+      style={{
+        height: '100%',
+        scrollSnapAlign: 'start',
+        scrollSnapStop: 'always',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        padding: '14px 4px 20px',
+        boxSizing: 'border-box',
+        contain: 'layout paint size',
+        transform: 'translateZ(0)',
+        WebkitTransform: 'translateZ(0)',
+        backfaceVisibility: 'hidden',
+      }}
+    >
+      <div
+        style={{
+          flex: 1,
+          maxHeight: 700,
+          display: 'flex',
+          flexDirection: 'column',
+          backgroundColor: '#0B0B0F',
+          border: '1px solid rgba(255,255,255,0.08)',
+          borderRadius: 20,
+          padding: '16px 18px',
+          overflow: 'hidden',
+        }}
+      >
+        {/* Top author bar */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexShrink: 0 }}>
+          <a href={tweet.tweetUrl} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', flexShrink: 0 }}>
+            <div style={{
+              width: 36, height: 36, borderRadius: '50%',
+              backgroundColor: '#1A1A22', border: '1px solid #2A2A36',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+            }}>
+              {tweet.authorAvatar ? (
+                <img src={tweet.authorAvatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : (
+                <span style={{ fontSize: 13.5, fontWeight: 700, color: '#EDEDF0' }}>{initial}</span>
+              )}
+            </div>
+          </a>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <a
+                href={tweet.tweetUrl}
+                target="_blank"
+                rel="noreferrer"
+                style={{ fontSize: 14.5, fontWeight: 700, color: '#fff', textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              >
+                {tweet.authorName}
+              </a>
+              <span style={{ color: '#71767B', display: 'inline-flex' }}><XMark size={11.5} /></span>
+            </div>
+            <div style={{ fontSize: 12, color: '#71767B', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>@{tweet.authorHandle}</span>
+              <span>·</span>
+              <span>{relativeTime(tweet.createdAt)}</span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <span style={{ fontSize: 11.5, color: '#686870', fontFamily: GEIST }}>
+              {index + 1}/{total}
+            </span>
+            <a
+              href={tweet.tweetUrl}
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: '#8E8E93', display: 'inline-flex', padding: 4 }}
+              title="Open on X"
+            >
+              <ExternalLink size={14} />
+            </a>
+          </div>
+        </div>
+
+        {/* Center media (autoplay video or photo) + minimized 2-line caption (tap to expand) */}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: hasVideo ? 'flex-start' : 'center',
+            gap: 10,
+            scrollbarWidth: 'none',
+          }}
+        >
+          {hasVideo && tweet.videoUrl ? (
+            <>
+              <DesktopVideoPlayer
+                rawUrl={tweet.videoUrl}
+                poster={tweet.mediaUrl}
+                isActive={isActive}
+                shouldPreload={shouldPreload}
+                muted={muted}
+                onToggleMute={onToggleMute}
+              />
+              {tweet.body && (
+                <div
+                  onClick={() => setCaptionExpanded((v) => !v)}
+                  title={captionExpanded ? 'Click to collapse' : 'Click to read full caption'}
+                  style={{
+                    fontSize: 14,
+                    color: 'rgba(255,255,255,0.8)',
+                    lineHeight: '20px',
+                    cursor: 'pointer',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    ...(captionExpanded
+                      ? {}
+                      : {
+                          display: '-webkit-box',
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: 'vertical' as const,
+                          overflow: 'hidden',
+                        }),
+                  }}
+                >
+                  {tweet.body}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {tweet.body && (
+                <div
+                  onClick={() => setCaptionExpanded((v) => !v)}
+                  title={captionExpanded ? 'Click to collapse' : 'Click to read full post'}
+                  style={{
+                    fontSize: 16.5,
+                    color: '#FFFFFF',
+                    lineHeight: '23px',
+                    fontWeight: 450,
+                    cursor: 'pointer',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    ...(captionExpanded
+                      ? {}
+                      : {
+                          display: '-webkit-box',
+                          WebkitLineClamp: 3,
+                          WebkitBoxOrient: 'vertical' as const,
+                          overflow: 'hidden',
+                        }),
+                  }}
+                >
+                  {tweet.body}
+                </div>
+              )}
+              {tweet.mediaUrl && (
+                <img
+                  src={tweet.mediaUrl}
+                  alt=""
+                  style={{
+                    borderRadius: 12,
+                    width: '100%',
+                    maxHeight: 240,
+                    objectFit: 'cover',
+                    border: '1px solid rgba(255,255,255,0.08)',
+                  }}
+                />
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Bottom anchored Jupiter market match + trade actions */}
+        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.07)', flexShrink: 0 }}>
+          {tweet.matchedMarket && (
+            <div style={{ marginBottom: 8 }}>
+              <MarketEmbed market={tweet.matchedMarket} showTradeButtons />
+            </div>
+          )}
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {perpCoin && (
+                <>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color: '#8E8E93', fontFamily: GEIST }}>
+                    {COIN_LOGO[perpCoin] && (
+                      <img src={COIN_LOGO[perpCoin]} alt={perpCoin} style={{ width: 15, height: 15, borderRadius: '50%' }} />
+                    )}
+                    {perpCoin}-PERP
+                  </span>
+                  <button
+                    className="side-pill"
+                    onClick={() => openTrade({ coin: perpCoin, side: 'long', leverage: 5 })}
+                  >
+                    Long
+                  </button>
+                  <button
+                    className="side-pill"
+                    onClick={() => openTrade({ coin: perpCoin, side: 'short', leverage: 5 })}
+                  >
+                    Short
+                  </button>
+                </>
+              )}
+            </div>
+
+            <button
+              onClick={() => setPickerOpen((v) => !v)}
+              style={{
+                marginLeft: 'auto',
+                display: 'inline-flex', alignItems: 'center', gap: 5,
+                background: pickerOpen ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.05)',
+                border: `1px solid ${C.divider}`,
+                borderRadius: 999,
+                padding: '5px 11px',
+                fontSize: 11.5,
+                fontWeight: 600,
+                color: '#EDEDF0',
+                cursor: 'pointer',
+              }}
+            >
+              <SlidersHorizontal size={11.5} />
+              {tweet.matchedMarket ? 'Swap market' : 'Match Jup market'}
+            </button>
+          </div>
+
+          {pickerOpen && (
+            <div style={{ marginTop: 10, padding: 10, borderRadius: 12, backgroundColor: '#121218', border: `1px solid ${C.divider}` }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 8, backgroundColor: '#1B1B22' }}>
+                <Search size={14} color={C.secondary} />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search Jupiter prediction markets…"
+                  style={{ flex: 1, fontSize: 13, border: 'none', color: '#fff', outline: 'none' }}
+                  autoFocus
+                />
+                <button onClick={() => setPickerOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2 }}>
+                  <X size={14} color={C.secondary} />
+                </button>
+              </div>
+              {searching && (
+                <div style={{ padding: '8px 4px', fontSize: 12, color: C.secondary }}>Searching Jupiter…</div>
+              )}
+              {!searching && results.length > 0 && (
+                <div style={{ marginTop: 6, maxHeight: 150, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {results.map((m) => (
+                    <button
+                      key={m.id}
+                      onClick={() => {
+                        setManualMarket(tweet.tweetId, m)
+                        setPickerOpen(false)
+                        setQuery('')
+                      }}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 8, padding: '7px 8px',
+                        borderRadius: 8, background: 'rgba(255,255,255,0.04)',
+                        border: 'none', cursor: 'pointer', textAlign: 'left', width: '100%',
+                      }}
+                    >
+                      {m.imageUrl && (
+                        <img src={m.imageUrl} alt="" style={{ width: 24, height: 24, borderRadius: 6, objectFit: 'cover', flexShrink: 0 }} />
+                      )}
+                      <span style={{ flex: 1, fontSize: 12.5, color: '#EDEDF0' }} className="line-clamp-1">
+                        {m.question}
+                      </span>
+                      {m.leadingProbability != null && (
+                        <span style={{ fontSize: 12, fontWeight: 600, color: YUSO_GREEN, fontFamily: GEIST, flexShrink: 0 }}>
+                          {Math.round(m.leadingProbability * 100)}%
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!searching && query.trim().length > 0 && results.length === 0 && (
+                <div style={{ padding: '8px 4px', fontSize: 12, color: C.secondary }}>No open Jupiter markets found.</div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function DesktopReelsView() {
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const slideRefs = useRef<Map<number, HTMLElement>>(new Map())
+
+  const tweets = useTwitterFeedStore((s) => s.tweets)
+  const loading = useTwitterFeedStore((s) => s.loading)
+  const refreshing = useTwitterFeedStore((s) => s.refreshing)
+  const importing = useTwitterFeedStore((s) => s.importing)
+  const load = useTwitterFeedStore((s) => s.load)
+  const importTweet = useTwitterFeedStore((s) => s.importTweet)
+
+  const [category, setCategory] = useState<WireCategory>('all')
+  const [videosOnly, setVideosOnly] = useState(false)
+  const [muted, setMuted] = useState(true)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const [importOpen, setImportOpen] = useState(false)
+  const [urlInput, setUrlInput] = useState('')
+  const [importError, setImportError] = useState<string | null>(null)
+  const [importSuccess, setImportSuccess] = useState(false)
+
+  useEffect(() => {
+    load()
+    const id = window.setInterval(() => load(), 120_000)
+    return () => window.clearInterval(id)
+  }, [])
+
+  // Desktop 1-post-at-a-time: mixes videos + regular tweets, ONLY items with a matched Jupiter market/perp
+  const visible = tweets
+    .filter((t) => {
+      if (!t.matchedMarket && !t.matchedPerp && !t.matchedPerpCoin) return false
+      if (category !== 'all' && t.category !== category) return false
+      if (videosOnly && !t.videoUrl) return false
+      return true
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+
+  useEffect(() => {
+    const root = scrollerRef.current
+    if (!root) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.55) {
+            const idx = Number((entry.target as HTMLElement).dataset.reelIndex)
+            if (Number.isFinite(idx)) setActiveIndex(idx)
+          }
+        }
+      },
+      { root, threshold: 0.55 },
+    )
+    slideRefs.current.forEach((el) => observer.observe(el))
+    return () => observer.disconnect()
+  }, [visible.length, category, videosOnly, activeIndex])
+
+  function stepReel(dir: 1 | -1) {
+    const el = scrollerRef.current
+    if (!el) return
+    el.scrollBy({ top: dir * el.clientHeight, behavior: 'smooth' })
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); stepReel(1) }
+      if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); stepReel(-1) }
+      if (e.key === 'm' || e.key === 'M') setMuted((m) => !m)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  async function handleImport(e: React.FormEvent) {
+    e.preventDefault()
+    if (!urlInput.trim() || importing) return
+    setImportError(null)
+    setImportSuccess(false)
+    try {
+      await importTweet(urlInput.trim())
+      setUrlInput('')
+      setImportSuccess(true)
+      setActiveIndex(0)
+      scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+      setTimeout(() => { setImportSuccess(false); setImportOpen(false) }, 1100)
+    } catch (err: any) {
+      setImportError(err?.message ?? 'Could not import that link')
+    }
+  }
+
+  return (
+    <div
+      style={{
+        height: 'calc(100dvh - 56px)',
+        display: 'flex',
+        flexDirection: 'column',
+        backgroundColor: C.screen,
+        position: 'relative',
+      }}
+    >
+      {/* Top filter rail */}
+      <div
+        style={{
+          flexShrink: 0,
+          paddingTop: 8,
+          borderBottom: `1px solid ${C.divider}`,
+          backgroundColor: 'rgba(6,6,7,0.96)',
+          zIndex: 10,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '4px 12px 10px',
+            overflowX: 'auto',
+            scrollbarWidth: 'none',
+          }}
+        >
+          {CATEGORIES.map((c) => {
+            const on = category === c.id
+            return (
+              <button
+                key={c.id}
+                onClick={() => { setCategory(c.id); setActiveIndex(0); scrollerRef.current?.scrollTo({ top: 0 }) }}
+                style={{
+                  background: on ? 'rgba(255,255,255,0.14)' : 'transparent',
+                  border: `1px solid ${on ? 'rgba(255,255,255,0.28)' : C.divider}`,
+                  borderRadius: 999,
+                  padding: '4px 11px',
+                  fontSize: 12,
+                  fontWeight: on ? 600 : 500,
+                  color: on ? '#fff' : C.secondary,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                {c.label}
+              </button>
+            )
+          })}
+
+          <div style={{ flex: 1, minWidth: 6 }} />
+
+          <button
+            onClick={() => { setVideosOnly((v) => !v); setActiveIndex(0); scrollerRef.current?.scrollTo({ top: 0 }) }}
+            style={{
+              background: videosOnly ? 'rgba(255,255,255,0.14)' : 'transparent',
+              border: `1px solid ${videosOnly ? 'rgba(255,255,255,0.32)' : C.divider}`,
+              borderRadius: 999,
+              padding: '4px 10px',
+              fontSize: 11.5,
+              fontWeight: 600,
+              color: videosOnly ? '#fff' : C.secondary,
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            Videos
+          </button>
+
+          <button
+            onClick={() => { setImportOpen((v) => !v); setImportError(null) }}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 4,
+              background: importOpen ? 'rgba(255,255,255,0.14)' : 'transparent',
+              border: `1px solid ${C.divider}`,
+              borderRadius: 999,
+              padding: '4px 10px',
+              fontSize: 11.5,
+              fontWeight: 600,
+              color: '#EDEDF0',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            <Link2 size={12} /> Import X
+          </button>
+
+          <button
+            onClick={() => load(true)}
+            title="Refresh X posts & Jupiter markets"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex', flexShrink: 0 }}
+          >
+            <RefreshCw size={15} color={C.secondary} className={refreshing ? 'spin' : undefined} />
+          </button>
+        </div>
+
+        {importOpen && (
+          <form onSubmit={handleImport} style={{ padding: '0 12px 10px' }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="Paste any x.com/user/status/... link"
+                style={{
+                  flex: 1, backgroundColor: '#16161C', border: `1px solid ${C.divider}`,
+                  borderRadius: 10, padding: '8px 11px', fontSize: 13, color: '#fff', outline: 'none',
+                }}
+                autoFocus
+              />
+              <button
+                type="submit"
+                disabled={!urlInput.trim() || importing}
+                style={{
+                  background: urlInput.trim() ? '#fff' : '#26262C',
+                  color: urlInput.trim() ? '#000' : C.secondary,
+                  border: 'none', borderRadius: 10, padding: '0 14px',
+                  fontSize: 13, fontWeight: 700, cursor: urlInput.trim() ? 'pointer' : 'not-allowed',
+                  display: 'inline-flex', alignItems: 'center', gap: 5,
+                }}
+              >
+                {importSuccess ? <Check size={14} /> : importing ? 'Matching…' : 'Match'}
+              </button>
+            </div>
+            {importError && <div style={{ marginTop: 5, fontSize: 12, color: YUSO_RED }}>{importError}</div>}
+          </form>
+        )}
+      </div>
+
+      {/* Vertical 1-post-at-a-time scroll-snap scroller */}
+      <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', justifyContent: 'center' }}>
+        {loading && visible.length === 0 ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}>
+            <div className="spin" style={{ width: 26, height: 26, border: `2px solid ${C.divider}`, borderTopColor: '#fff', borderRadius: '50%' }} />
+          </div>
+        ) : visible.length === 0 ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1, padding: 32, color: C.secondary, fontSize: 14, textAlign: 'center' }}>
+            No Jupiter-matched posts in this category yet. Try All or paste an X link above.
+          </div>
+        ) : (
+          <div
+            ref={scrollerRef}
+            style={{
+              flex: 1,
+              maxWidth: 560,
+              height: '100%',
+              overflowY: 'auto',
+              scrollSnapType: 'y mandatory',
+              overscrollBehavior: 'none',
+              scrollbarWidth: 'none',
+              transform: 'translateZ(0)',
+              WebkitTransform: 'translateZ(0)',
+              backfaceVisibility: 'hidden',
+            }}
+          >
+            {visible.map((tweet, idx) => {
+              const inWindow = idx >= activeIndex - 2 && idx <= activeIndex + 3
+              if (!inWindow) {
+                return (
+                  <section
+                    key={tweet.tweetId}
+                    ref={(el) => {
+                      if (el) slideRefs.current.set(idx, el)
+                      else slideRefs.current.delete(idx)
+                    }}
+                    data-reel-index={idx}
+                    style={{
+                      height: '100%',
+                      scrollSnapAlign: 'start',
+                      scrollSnapStop: 'always',
+                      contain: 'layout paint size',
+                    }}
+                  />
+                )
+              }
+              return (
+                <DesktopReelSlide
+                  key={tweet.tweetId}
+                  tweet={tweet}
+                  index={idx}
+                  total={visible.length}
+                  isActive={idx === activeIndex}
+                  shouldPreload={idx === activeIndex + 1 || idx === activeIndex + 2}
+                  muted={muted}
+                  onToggleMute={() => setMuted((m) => !m)}
+                  registerRef={(el) => {
+                    if (el) slideRefs.current.set(idx, el)
+                    else slideRefs.current.delete(idx)
+                  }}
+                />
+              )
+            })}
+          </div>
+        )}
+
+        {/* Desktop up/down reel nav controls */}
+        {visible.length > 1 && (
+          <div style={{ position: 'absolute', right: 16, top: '50%', transform: 'translateY(-50%)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <button
+              onClick={() => stepReel(-1)}
+              aria-label="Previous reel"
+              style={{
+                width: 38, height: 38, borderRadius: '50%',
+                backgroundColor: '#16161B', border: `1px solid ${C.divider}`,
+                color: '#EDEDF0', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}
+            >
+              <ChevronUp size={18} />
+            </button>
+            <button
+              onClick={() => stepReel(1)}
+              aria-label="Next reel"
+              style={{
+                width: 38, height: 38, borderRadius: '50%',
+                backgroundColor: '#16161B', border: `1px solid ${C.divider}`,
+                color: '#EDEDF0', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}
+            >
+              <ChevronDown size={18} />
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// MOBILE: 100% fullscreen edge-to-edge Nexus video Reels (videos only, markets only)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function MobileReelSlide({
   tweet,
   index,
   isActive,
@@ -85,7 +944,6 @@ function ReelSlide({
   const [captionExpanded, setCaptionExpanded] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
 
-  // Fetch full Jupiter event when active so multi-outcome markets show sibling outcomes + "More" pill
   const market = tweet.matchedMarket ?? null
   const [eventData, setEventData] = useState<PredEvent | null>(null)
   const [selectedSubId, setSelectedSubId] = useState<string | null>(null)
@@ -113,7 +971,6 @@ function ReelSlide({
     v.volume = 1
   }, [muted])
 
-  // Rock-solid autoplay controller (Nexus MonitorClient pattern)
   const tryPlay = useCallback(() => {
     const v = videoRef.current
     if (!v || !isActive || userPaused) return
@@ -183,7 +1040,6 @@ function ReelSlide({
     pauseIconTimer.current = setTimeout(() => setShowPauseIcon(false), 550)
   }
 
-  // Edge-to-edge touch scrub bar
   const updateScrub = useCallback((clientX: number) => {
     const bar = scrubBarRef.current
     const v = videoRef.current
@@ -232,7 +1088,6 @@ function ReelSlide({
     }
   }, [userPaused])
 
-  // Resolve multi-market siblings (from fetched event OR market.submarkets)
   const openSiblings: Array<{ id: string; title: string; prob: number; outcomes: [string, string] }> = (() => {
     if (eventData && eventData.markets.length > 0) {
       return eventData.markets
@@ -263,7 +1118,6 @@ function ReelSlide({
     ? openSiblings.find((s) => s.id === (selectedSubId || market?.id)) ?? openSiblings[0]
     : null
 
-  // Event headline vs submarket subtitle (1:1 to Nexus screenshot)
   const rawQuestion = market?.displayQuestion ?? market?.question ?? ''
   const splitIdx = rawQuestion.indexOf(' — ')
   const eventHeadline = eventData?.title || (splitIdx > 0 ? rawQuestion.slice(0, splitIdx) : rawQuestion)
@@ -304,8 +1158,7 @@ function ReelSlide({
         fontFamily: GEIST,
       }}
     >
-      {/* Fullscreen edge-to-edge video layer: always spans 100% width touching left/right screen edges,
-          never squished horizontally by the bottom stack, and can bleed cleanly behind text & Yes/No pills */}
+      {/* Fullscreen edge-to-edge video layer: spans 100% X touching screen edges, zero Y cropping */}
       <div
         onClick={handleVideoTap}
         style={{
@@ -374,7 +1227,6 @@ function ReelSlide({
           }}
         />
 
-        {/* Brief centered glass play/pause indicator */}
         {(showPauseIcon || userPaused) && (
           <div
             style={{
@@ -410,7 +1262,7 @@ function ReelSlide({
         )}
       </div>
 
-      {/* Bottom gradient scrim so text & pills stay crisp when tall videos extend behind them */}
+      {/* Bottom gradient scrim */}
       <div
         style={{
           position: 'absolute',
@@ -438,7 +1290,6 @@ function ReelSlide({
           pointerEvents: isScrubbing ? 'none' : 'auto',
         }}
       >
-        {/* 1. X profile row: avatar + @handle + relative time */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 8 }}>
           <a
             href={tweet.tweetUrl}
@@ -489,7 +1340,6 @@ function ReelSlide({
           </span>
         </div>
 
-        {/* 2. Caption: strictly 2 lines with ellipsis, tap to expand full caption */}
         {tweet.body && (
           <div
             onClick={(e) => { e.stopPropagation(); setCaptionExpanded(true) }}
@@ -511,7 +1361,6 @@ function ReelSlide({
           </div>
         )}
 
-        {/* 3. Matched Jupiter Prediction Market (1:1 Nexus layout, yuso colors) */}
         {market ? (
           <div>
             <div
@@ -576,7 +1425,6 @@ function ReelSlide({
               </div>
             </div>
 
-            {/* Bottom pill row: Yes | No | (More ONLY if multi-market) */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <button
                 onClick={(e) => {
@@ -646,7 +1494,6 @@ function ReelSlide({
             </div>
           </div>
         ) : perpCoin ? (
-          /* Matched Jupiter Perp fallback (same 1:1 layout, no More pill) */
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
               <div
@@ -721,7 +1568,6 @@ function ReelSlide({
         ) : null}
       </div>
 
-      {/* Expanded full caption overlay (tap caption to open, tap anywhere to dismiss) */}
       {captionExpanded && (
         <div
           onClick={(e) => { e.stopPropagation(); setCaptionExpanded(false) }}
@@ -783,7 +1629,6 @@ function ReelSlide({
         </div>
       )}
 
-      {/* Multi-market outcomes sheet ("More" button — Nexus siblings drawer) */}
       {moreOpen && isMultiMarket && (
         <>
           <div
@@ -904,7 +1749,6 @@ function ReelSlide({
         </>
       )}
 
-      {/* Scrubbing timestamp readout */}
       {isScrubbing && (
         <div
           style={{
@@ -932,7 +1776,6 @@ function ReelSlide({
         </div>
       )}
 
-      {/* Thin edge-to-edge touch-scrubbable progress bar */}
       <div
         ref={scrubBarRef}
         onClick={(e) => { e.stopPropagation(); updateScrub(e.clientX) }}
@@ -987,14 +1830,6 @@ function ReelSlide({
   )
 }
 
-export default function ReelsView() {
-  const isDesktop = useIsDesktop()
-  if (isDesktop) {
-    return <TwitterFeedPanel />
-  }
-  return <MobileReelsView />
-}
-
 function MobileReelsView() {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const slideRefs = useRef<Map<number, HTMLElement>>(new Map())
@@ -1020,7 +1855,6 @@ function MobileReelsView() {
     return () => window.clearInterval(id)
   }, [])
 
-  // Mobile Reels: strictly video-only AND only clips matched to a live Jupiter market or perp
   const visible = tweets.filter((t) => {
     if (!t.videoUrl) return false
     if (!t.matchedMarket && !t.matchedPerp && !t.matchedPerpCoin) return false
@@ -1051,7 +1885,6 @@ function MobileReelsView() {
     return () => observer.disconnect()
   }, [visible.length, category, activeIndex])
 
-  // Unlock audio synchronously inside tap gesture for iOS Safari
   function handleToggleMute() {
     const nextMuted = !muted
     setMuted(nextMuted)
@@ -1096,7 +1929,6 @@ function MobileReelsView() {
         overflow: 'hidden',
       }}
     >
-      {/* Ultra-minimal floating top-right controls (keeps top clean black like screenshot) */}
       <div
         style={{
           position: 'absolute',
@@ -1151,7 +1983,6 @@ function MobileReelsView() {
         </button>
       </div>
 
-      {/* Fullscreen vertical snap-scroll container */}
       {loading && visible.length === 0 ? (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#000' }}>
           <div className="spin" style={{ width: 28, height: 28, border: '2px solid rgba(255,255,255,0.15)', borderTopColor: '#fff', borderRadius: '50%' }} />
@@ -1202,7 +2033,7 @@ function MobileReelsView() {
               )
             }
             return (
-              <ReelSlide
+              <MobileReelSlide
                 key={tweet.tweetId}
                 tweet={tweet}
                 index={idx}
@@ -1219,7 +2050,6 @@ function MobileReelsView() {
         </div>
       )}
 
-      {/* Nexus-style options bottom sheet: Category filter + Import X + Refresh */}
       {optionsOpen && (
         <>
           <div
@@ -1241,7 +2071,6 @@ function MobileReelsView() {
           >
             <div style={{ width: 36, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.16)', margin: '0 auto 14px' }} />
 
-            {/* Category pills */}
             <div style={{ fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.55)', marginBottom: 10 }}>
               Category
             </div>
@@ -1275,7 +2104,6 @@ function MobileReelsView() {
               })}
             </div>
 
-            {/* Import X video */}
             <form onSubmit={handleImport} style={{ marginBottom: 12 }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.55)', marginBottom: 8 }}>
                 Import X video
@@ -1318,7 +2146,6 @@ function MobileReelsView() {
               {importError && <div style={{ marginTop: 6, fontSize: 12, color: YUSO_RED }}>{importError}</div>}
             </form>
 
-            {/* Refresh button */}
             <button
               onClick={() => { load(true); setOptionsOpen(false) }}
               style={{
@@ -1346,4 +2173,9 @@ function MobileReelsView() {
       )}
     </div>
   )
+}
+
+export default function ReelsView() {
+  const isDesktop = useIsDesktop()
+  return isDesktop ? <DesktopReelsView /> : <MobileReelsView />
 }
