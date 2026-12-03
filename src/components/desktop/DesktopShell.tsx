@@ -48,8 +48,8 @@ function PerpRow({ coin, onClick }: { coin: JupCoin; onClick: () => void }) {
   }, [coin])
   const ch = stats?.change24hPct ?? 0
   return (
-    <button className="side-row" onClick={onClick}>
-      <img src={COIN_LOGO[coin]} alt="" style={{ width: 20, height: 20, objectFit: 'contain', flexShrink: 0 }} />
+    <button className="side-row" onClick={onClick} title={`${coin}-PERP${stats ? ` · $${stats.price.toLocaleString('en-US', { maximumFractionDigits: stats.price >= 1000 ? 0 : 2 })}` : ''}`}>
+      <img src={COIN_LOGO[coin]} alt={coin} style={{ width: 22, height: 22, objectFit: 'contain', flexShrink: 0 }} />
       <span className="side-row-name" style={{ fontWeight: 700 }}>{coin}</span>
       <span className="side-num" style={{ color: '#71767B' }}>
         {stats ? `$${stats.price.toLocaleString('en-US', { maximumFractionDigits: stats.price >= 1000 ? 0 : 2 })}` : ''}
@@ -102,8 +102,8 @@ export default function DesktopShell() {
 
         <div style={{ justifySelf: 'end', display: 'flex', alignItems: 'center', gap: 4 }}>
           <button className="desk-icon-btn" title="Chat"><MessageCircle size={21} /></button>
-          <button className="desk-create" onClick={() => showComposer(activeBoard ?? 'crypto')}>
-            <Plus size={20} /> Create
+          <button className="desk-create" onClick={() => showComposer(activeBoard ?? 'crypto')} title="Create post">
+            <Plus size={20} /> <span className="desk-create-label">Create</span>
           </button>
           <button className="desk-icon-btn" title="Notifications" onClick={() => navigate('/notifications')}>
             <Bell size={21} />
@@ -136,14 +136,14 @@ export default function DesktopShell() {
           {NAV.map(({ path, icon: Icon, label }) => {
             const active = path === '/feed' ? isHomeFeed : pathname === path || pathname.startsWith(path + '/')
             return (
-              <button key={path} className={`desk-nav-item${active ? ' active' : ''}`} onClick={() => navigate(path)}>
+              <button key={path} className={`desk-nav-item${active ? ' active' : ''}`} onClick={() => navigate(path)} title={label}>
                 <Icon size={20} strokeWidth={active ? 2.4 : 1.8} />
-                {label}
+                <span className="desk-nav-label">{label}</span>
               </button>
             )
           })}
 
-          <div className="side-card">
+          <div className="side-card desk-hide-compact">
             <Section label="Boards">
               {CURATED_BOARDS.map((b) => (
                 <button
@@ -158,7 +158,7 @@ export default function DesktopShell() {
             </Section>
           </div>
 
-          <div className="side-card">
+          <div className="side-card desk-perps-card">
             <Section label="Jupiter Perps">
               {PERP_MARKETS.map((coin) => (
                 <PerpRow key={coin} coin={coin} onClick={() => openTrade({ coin, side: 'long', leverage: 5 })} />
@@ -166,7 +166,7 @@ export default function DesktopShell() {
             </Section>
           </div>
 
-          <div className="side-card" style={{ padding: '14px 16px' }}>
+          <div className="side-card desk-hide-compact" style={{ padding: '14px 16px' }}>
             <div style={{ color: '#E7E9EA', fontSize: 15, fontWeight: 700 }}>No position, no clout</div>
             <div style={{ fontSize: 13, color: '#71767B', marginTop: 4, lineHeight: '18px' }}>
               Every post and vote requires ${MIN_POSITION_USD}+ in live Jupiter perps or prediction bets.

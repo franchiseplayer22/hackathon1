@@ -381,7 +381,66 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
   flex-direction: column;
   gap: 16px;
 }
-@media (max-width: 1240px) { .desk-rail { display: none; } }
+
+/* Collapse priority:
+   1. <= 1279px: Left sidebar collapses FIRST into a 68px icon rail; right rail stays visible.
+   2. <= 979px:  Right rail collapses next, keeping compact icon rail + centered feed.
+   3. < 768px:   Switches to mobile bottom-nav shell (useIsDesktop). */
+@media (max-width: 1279px) {
+  .desk-sidebar {
+    width: 68px;
+    padding: 12px 8px 32px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .desk-nav-item {
+    width: 46px;
+    height: 46px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+  }
+  .desk-nav-label { display: none; }
+  .desk-hide-compact { display: none; }
+  .desk-perps-card {
+    margin-top: 12px;
+    padding-top: 12px;
+    border: none;
+    border-top: 1px solid var(--divider);
+    border-radius: 0;
+    width: 100%;
+  }
+  .desk-perps-card .desk-section-label { display: none; }
+  .desk-perps-card .side-row {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    margin: 2px auto;
+    border-radius: 999px;
+    justify-content: center;
+    gap: 0;
+  }
+  .desk-perps-card .side-row:hover { background: #181818; }
+  .desk-perps-card .side-row-name,
+  .desk-perps-card .side-num { display: none; }
+  .desk-columns { gap: 20px; padding: 0 20px 40px; }
+  .desk-rail { width: 296px; }
+}
+
+@media (max-width: 1024px) {
+  .desk-header {
+    grid-template-columns: auto minmax(180px, 440px) auto;
+    gap: 12px;
+    padding: 0 12px 0 16px;
+  }
+  .desk-create { width: 40px; padding: 0; justify-content: center; }
+  .desk-create-label { display: none; }
+}
+
+@media (max-width: 979px) {
+  .desk-rail { display: none; }
+}
 
 .rail-card {
   border-radius: 16px;

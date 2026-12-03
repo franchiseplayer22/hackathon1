@@ -10,7 +10,7 @@ import { useAuthStore } from '@/stores/useAuthStore'
 import { useFollowStore } from '@/stores/useFollowStore'
 import { rankAndFilterPosts } from '@/lib/ranking'
 import { postHasPosition } from '@/lib/postGate'
-import { useIsDesktop } from '@/lib/useIsDesktop'
+import { useIsDesktop, useIsCompactSidebar } from '@/lib/useIsDesktop'
 import { useComposerStore } from '@/stores/useComposerStore'
 
 type Channel =
@@ -23,6 +23,8 @@ function capitalize(s: string) {
 
 export default function HomeView() {
   const isDesktop = useIsDesktop()
+  const isCompactSidebar = useIsCompactSidebar()
+  const showTopBoardTabs = !isDesktop || isCompactSidebar
   const [params, setParams] = useSearchParams()
   const boardParam = params.get('board')
   const [feedId, setFeedId] = useState<'foryou' | 'tracked'>('foryou')
@@ -98,7 +100,7 @@ export default function HomeView() {
             </button>
           </div>
         )}
-        {!(isDesktop && channel.kind === 'board') && <div style={{
+        {!(isDesktop && !isCompactSidebar && channel.kind === 'board') && <div style={{
           display: 'flex', overflowX: 'auto', scrollbarWidth: 'none',
           borderBottom: `1px solid ${C.divider}`,
           paddingLeft: 4, paddingRight: 4,
@@ -150,8 +152,8 @@ export default function HomeView() {
             </span>
           </button>
 
-          {/* Board tabs (desktop uses the sidebar) */}
-          {!isDesktop && CURATED_BOARDS.map((board) => {
+          {/* Board tabs (wide desktop uses the left sidebar; compact/mobile uses top rail) */}
+          {showTopBoardTabs && CURATED_BOARDS.map((board) => {
             const active = channel.kind === 'board' && channel.slug === board.slug
             const label = `#${capitalize(board.slug)}`
             return (
