@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { ExternalLink, Search, X, SlidersHorizontal } from 'lucide-react'
+import { ExternalLink, Search, X, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import type { MarketRef } from '@/constants/models'
 import type { MatchedTweet } from '@/stores/useTwitterFeedStore'
@@ -10,6 +10,113 @@ import MarketEmbed from '@/components/MarketEmbed'
 import { searchEvents, eventToMarketRef, toMarketRef } from '@/lib/jupPredict'
 
 const GEIST = "'Geist', system-ui, sans-serif"
+
+function getProxiedVideoUrl(rawUrl: string): string {
+  if (rawUrl.includes('video.twimg.com') && typeof window !== 'undefined' && window.location.hostname !== 'localhost') {
+    return `/api/media-proxy?url=${encodeURIComponent(rawUrl)}`
+  }
+  return rawUrl
+}
+
+function InlineTweetVideo({ rawUrl, poster }: { rawUrl: string; poster?: string | null }) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const [src, setSrc] = useState(() => getProxiedVideoUrl(rawUrl))
+  const [muted, setMuted] = useState(true)
+
+  useEffect(() => {
+    setSrc(getProxiedVideoUrl(rawUrl))
+  }, [rawUrl])
+
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          v.muted = muted
+          v.play().catch(() => {
+            v.muted = true
+            v.play().catch(() => {})
+          })
+        } else {
+          v.pause()
+        }
+      },
+      { threshold: 0.5 },
+    )
+    observer.observe(v)
+    return () => observer.disconnect()
+  }, [src, muted])
+
+  return (
+    <div
+      style={{
+        position: 'relative',
+        marginTop: 8,
+        borderRadius: 12,
+        overflow: 'hidden',
+        backgroundColor: '#000',
+        border: '1px solid rgba(255,255,255,0.08)',
+      }}
+    >
+      <video
+        ref={videoRef}
+        src={src}
+        poster={poster ?? undefined}
+        loop
+        muted={muted}
+        playsInline
+        preload="metadata"
+        onClick={(e) => {
+          const v = e.currentTarget
+          if (v.paused) v.play().catch(() => {})
+          else v.pause()
+        }}
+        onError={() => {
+          if (src !== rawUrl) setSrc(rawUrl)
+        }}
+        style={{
+          width: '100%',
+          maxHeight: 420,
+          objectFit: 'contain',
+          display: 'block',
+          backgroundColor: '#000',
+          cursor: 'pointer',
+        }}
+      />
+      <button
+        onClick={(e) => {
+          e.stopPropagation()
+          const next = !muted
+          setMuted(next)
+          if (videoRef.current) {
+            videoRef.current.muted = next
+            if (videoRef.current.paused) videoRef.current.play().catch(() => {})
+          }
+        }}
+        aria-label={muted ? 'Unmute video' : 'Mute video'}
+        style={{
+          position: 'absolute',
+          right: 10,
+          bottom: 10,
+          width: 32,
+          height: 32,
+          borderRadius: '50%',
+          backgroundColor: 'rgba(0,0,0,0.68)',
+          backdropFilter: 'blur(8px)',
+          border: '1px solid rgba(255,255,255,0.16)',
+          color: '#fff',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: 'pointer',
+        }}
+      >
+        {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+      </button>
+    </div>
+  )
+}
 
 function XMark({ size = 13 }: { size?: number }) {
   return (
@@ -141,8 +248,10 @@ export default function TweetMarketCard({ tweet }: Props) {
             <TweetBody text={tweet.body} />
           </div>
 
-          {/* Media */}
-          {tweet.mediaUrl && (
+          {/* Media: inline autoplay video or image */}
+          {tweet.videoUrl ? (
+            <InlineTweetVideo rawUrl={tweet.videoUrl} poster={tweet.mediaUrl} />
+          ) : tweet.mediaUrl ? (
             <img
               src={tweet.mediaUrl}
               alt=""
@@ -151,7 +260,7 @@ export default function TweetMarketCard({ tweet }: Props) {
                 objectFit: 'cover', display: 'block', border: '1px solid rgba(255,255,255,0.08)',
               }}
             />
-          )}
+          ) : null}
 
           {/* Auto-matched Jupiter Prediction Market */}
           {tweet.matchedMarket && (

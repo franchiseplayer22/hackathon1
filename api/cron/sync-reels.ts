@@ -173,12 +173,14 @@ async function fetchLiveJupMarkets(): Promise<LiveJupMarket[]> {
   if (apiKey) headers['x-api-key'] = apiKey
 
   const queries = [
-    '/events?includeMarkets=true&filter=trending&start=0&end=25',
-    '/events?includeMarkets=true&filter=live&start=0&end=15',
-    '/events?includeMarkets=true&category=crypto&start=0&end=12',
-    '/events?includeMarkets=true&category=politics&start=0&end=12',
-    '/events?includeMarkets=true&category=economics&start=0&end=10',
-    '/events?includeMarkets=true&category=sports&start=0&end=10',
+    '/events?includeMarkets=true&filter=trending&start=0&end=30',
+    '/events?includeMarkets=true&filter=live&start=0&end=20',
+    '/events?includeMarkets=true&category=politics&start=0&end=20',
+    '/events?includeMarkets=true&category=crypto&start=0&end=20',
+    '/events?includeMarkets=true&category=economics&start=0&end=15',
+    '/events?includeMarkets=true&category=sports&start=0&end=15',
+    '/events?includeMarkets=true&category=culture&start=0&end=12',
+    '/events?includeMarkets=true&category=tech&start=0&end=12',
   ]
 
   const settled = await Promise.allSettled(
@@ -194,6 +196,8 @@ async function fetchLiveJupMarkets(): Promise<LiveJupMarket[]> {
       const evTitle = String(ev?.metadata?.title ?? '')
       const cat = String(ev?.category ?? 'crypto').toLowerCase()
       const markets: any[] = Array.isArray(ev?.markets) ? ev.markets : []
+      // Cap 3 submarkets per event so a single multi-outcome event never crowds out other categories
+      let addedFromEvent = 0
       for (const m of markets) {
         if (m?.status !== 'open' || !m?.marketId) continue
         const id = String(m.marketId)
@@ -210,7 +214,9 @@ async function fetchLiveJupMarkets(): Promise<LiveJupMarket[]> {
           category: cat,
           yesPct: Math.round(Math.max(1, Math.min(99, buyYes * 100))),
         })
-        if (out.length >= 50) return out
+        addedFromEvent++
+        if (out.length >= 110) return out
+        if (addedFromEvent >= 3) break
       }
     }
   }
@@ -370,7 +376,7 @@ async function matchVideosToJupMarkets(
   if (videos.length === 0 || markets.length === 0) return out
 
   const validIds = new Set(markets.map((m) => m.marketId))
-  const marketLines = markets.slice(0, 45).map((m) => `${m.marketId} | ${m.question} (${m.yesPct}% Yes)`).join('\n')
+  const marketLines = markets.slice(0, 100).map((m) => `${m.marketId} | ${m.question} (${m.yesPct}% Yes)`).join('\n')
   const tweetLines = videos.map((v) => `${v.tweet_id} | [${v.category}] ${v.body.replace(/\s+/g, ' ').slice(0, 260)}`).join('\n')
 
   const prompt = [

@@ -12,6 +12,7 @@ import { useIsDesktop } from '@/lib/useIsDesktop'
 import type { WireCategory } from '@/lib/twitterFeed'
 import { COIN_LOGO, relativeTime } from '@/components/PostCard'
 import { searchEvents, eventToMarketRef, toMarketRef } from '@/lib/jupPredict'
+import TwitterFeedPanel from '@/components/TwitterFeedPanel'
 
 const GEIST = "'Geist', system-ui, sans-serif"
 
@@ -923,6 +924,14 @@ function ReelSlide({
 
 export default function ReelsView() {
   const isDesktop = useIsDesktop()
+  if (isDesktop) {
+    return <TwitterFeedPanel />
+  }
+  return <MobileReelsView />
+}
+
+function MobileReelsView() {
+  const isDesktop = false
   const scrollerRef = useRef<HTMLDivElement>(null)
   const slideRefs = useRef<Map<number, HTMLElement>>(new Map())
 
@@ -934,7 +943,6 @@ export default function ReelsView() {
   const importTweet = useTwitterFeedStore((s) => s.importTweet)
 
   const [category, setCategory] = useState<WireCategory>('all')
-  const [matchedOnly, setMatchedOnly] = useState(false)
   const [muted, setMuted] = useState(true)
   const [activeIndex, setActiveIndex] = useState(0)
   const [importOpen, setImportOpen] = useState(false)
@@ -948,11 +956,11 @@ export default function ReelsView() {
     return () => window.clearInterval(id)
   }, [])
 
-  // Video-only Reels feed
+  // Mobile Reels: strictly video-only AND only clips matched to a live Jupiter market or perp
   const visible = tweets.filter((t) => {
     if (!t.videoUrl) return false
+    if (!t.matchedMarket && !t.matchedPerp && !t.matchedPerpCoin) return false
     if (category !== 'all' && t.category !== category) return false
-    if (matchedOnly && !t.matchedMarket && !t.matchedPerp && !t.matchedPerpCoin) return false
     return true
   })
 
@@ -978,7 +986,7 @@ export default function ReelsView() {
     )
     slideRefs.current.forEach((el) => observer.observe(el))
     return () => observer.disconnect()
-  }, [visible.length, category, matchedOnly, activeIndex])
+  }, [visible.length, category, activeIndex])
 
   // Unlock audio synchronously inside click gesture so iOS Safari plays sound immediately
   function handleToggleMute() {
@@ -1145,27 +1153,6 @@ export default function ReelsView() {
             </button>
 
             <button
-              onClick={() => setMatchedOnly((v) => !v)}
-              title="Only clips matched to a live Jupiter market"
-              style={{
-                height: 32,
-                padding: '0 10px',
-                borderRadius: 999,
-                background: matchedOnly ? 'rgba(34,197,94,0.25)' : 'rgba(0,0,0,0.52)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
-                border: matchedOnly ? '0.5px solid rgba(34,197,94,0.55)' : '0.5px solid rgba(255,255,255,0.18)',
-                color: matchedOnly ? '#22c55e' : 'rgba(255,255,255,0.85)',
-                fontSize: 11.5,
-                fontWeight: 600,
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
-            >
-              Jup
-            </button>
-
-            <button
               onClick={() => { setImportOpen((v) => !v); setImportError(null) }}
               title="Import X video URL"
               style={{
@@ -1274,9 +1261,7 @@ export default function ReelsView() {
           </div>
         ) : visible.length === 0 ? (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 32, color: 'rgba(255,255,255,0.45)', fontSize: 14, textAlign: 'center' }}>
-            {matchedOnly
-              ? 'No Jupiter-matched video clips in this category yet. Tap Jup to view all video reels.'
-              : 'No video reels cached yet. Trigger /api/cron/sync-reels or tap the link icon to paste an X video.'}
+            No Jupiter-matched video reels in this category yet. Try All or paste an X video link above.
           </div>
         ) : (
           <div

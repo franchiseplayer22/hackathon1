@@ -134,12 +134,12 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
         })
       }
 
-      // Never let text-only wire alerts evict verified video reels
+      // Keep verified video reels + regular wire posts (desktop mixes both; mobile shows video reels)
       const allSorted = Array.from(byId.values()).sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       )
-      const videoItems = allSorted.filter((t) => Boolean(t.videoUrl)).slice(0, 60)
-      const nonVideoItems = allSorted.filter((t) => !t.videoUrl).slice(0, 20)
+      const videoItems = allSorted.filter((t) => Boolean(t.videoUrl)).slice(0, 45)
+      const nonVideoItems = allSorted.filter((t) => !t.videoUrl).slice(0, 35)
       const merged = [...videoItems, ...nonVideoItems]
 
       // 2) Match every tweet to live Jupiter Prediction markets + Jupiter Perps
@@ -156,8 +156,8 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
             cachedMarketId: tweet.matchedMarketId,
             cachedPerpCoin: tweet.matchedPerpCoin,
             pool: jupPool,
-            // Only do remote Jupiter search fallback on top 8 unmatched tweets to stay fast
-            allowRemoteSearch: idx < 8,
+            // Remote Jupiter search fallback on top 16 items so videos & wire tweets both get live matches
+            allowRemoteSearch: idx < 16,
           })
           return {
             ...tweet,

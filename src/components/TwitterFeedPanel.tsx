@@ -12,6 +12,7 @@ const CATEGORIES: Array<{ id: WireCategory; label: string }> = [
   { id: 'politics', label: 'Politics' },
   { id: 'macro',    label: 'Macro' },
   { id: 'sports',   label: 'Sports' },
+  { id: 'culture',  label: 'Culture' },
   { id: 'tech',     label: 'Tech' },
 ]
 
@@ -25,7 +26,7 @@ export default function TwitterFeedPanel() {
   const importTweet = useTwitterFeedStore((s) => s.importTweet)
 
   const [category, setCategory] = useState<WireCategory>('all')
-  const [matchedOnly, setMatchedOnly] = useState(false)
+  const [videosOnly, setVideosOnly] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [urlInput, setUrlInput] = useState('')
   const [importError, setImportError] = useState<string | null>(null)
@@ -37,11 +38,16 @@ export default function TwitterFeedPanel() {
     return () => window.clearInterval(id)
   }, [])
 
-  const visible = tweets.filter((t) => {
-    if (category !== 'all' && t.category !== category) return false
-    if (matchedOnly && !t.matchedMarket && !t.matchedPerp && !t.matchedPerpCoin) return false
-    return true
-  })
+  // Only show posts with an active Jupiter prediction market or perp match;
+  // mixes both video clips and regular breaking tweets sorted newest first.
+  const visible = tweets
+    .filter((t) => {
+      if (!t.matchedMarket && !t.matchedPerp && !t.matchedPerpCoin) return false
+      if (category !== 'all' && t.category !== category) return false
+      if (videosOnly && !t.videoUrl) return false
+      return true
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
 
   async function handleImport(e: React.FormEvent) {
     e.preventDefault()
@@ -96,20 +102,20 @@ export default function TwitterFeedPanel() {
         <div style={{ flex: 1, minWidth: 8 }} />
 
         <button
-          onClick={() => setMatchedOnly((v) => !v)}
+          onClick={() => setVideosOnly((v) => !v)}
           style={{
-            background: matchedOnly ? 'rgba(0,200,5,0.14)' : 'transparent',
-            border: `1px solid ${matchedOnly ? 'rgba(0,200,5,0.45)' : C.divider}`,
+            background: videosOnly ? 'rgba(255,255,255,0.14)' : 'transparent',
+            border: `1px solid ${videosOnly ? 'rgba(255,255,255,0.32)' : C.divider}`,
             borderRadius: 999,
             padding: '4px 10px',
             fontSize: 11.5,
             fontWeight: 600,
-            color: matchedOnly ? '#00C805' : C.secondary,
+            color: videosOnly ? '#fff' : C.secondary,
             cursor: 'pointer',
             flexShrink: 0,
           }}
         >
-          Matched
+          Videos only
         </button>
 
         <button

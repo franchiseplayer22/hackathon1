@@ -175,9 +175,9 @@ export default function DesktopShell() {
         </aside>
 
         {/* ── Main + right rail ── */}
-        <main className="desk-main" style={pathname === '/reels' ? { overflow: 'hidden' } : undefined}>
-          <div className="desk-columns" style={pathname === '/reels' ? { padding: 0, height: '100%' } : undefined}>
-            <div className="desk-feed" style={pathname === '/reels' ? { maxWidth: '100%', height: '100%' } : undefined}>
+        <main className="desk-main">
+          <div className="desk-columns">
+            <div className="desk-feed">
               <Outlet />
             </div>
             {showRail && <RightRail />}
