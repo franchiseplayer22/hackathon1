@@ -43,11 +43,20 @@ export default async function handler(req: any, res: any) {
     }
 
     const handle = String(t.author?.screen_name ?? parsed.handle)
-    const video = t.media?.videos?.[0] ?? null
+    const extractVid = (obj: any) => {
+      if (obj?.media?.videos?.[0]?.url) {
+        return { url: obj.media.videos[0].url, thumb: obj.media.videos[0].thumbnail_url ?? null }
+      }
+      const vid = (obj?.media?.all ?? []).find((m: any) => (m?.type === 'video' || m?.type === 'gif') && m?.url)
+      if (vid) return { url: vid.url, thumb: vid.thumbnail_url ?? null }
+      return null
+    }
+    const video = extractVid(t) ?? (t.quote ? extractVid(t.quote) : null)
     const videoUrl = video?.url ?? null
     const mediaUrl =
-      video?.thumbnail_url ??
+      video?.thumb ??
       t.media?.photos?.[0]?.url ??
+      t.quote?.media?.photos?.[0]?.url ??
       null
 
     const cached = {

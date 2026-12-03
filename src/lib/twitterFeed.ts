@@ -2,7 +2,7 @@
 // Calls our Vercel serverless routes (/api/twitter-feed, /api/import-tweet) in production
 // and falls back gracefully to direct public feeds during local `vite` dev.
 
-export type WireCategory = 'all' | 'crypto' | 'politics' | 'macro' | 'sports' | 'tech'
+export type WireCategory = 'all' | 'crypto' | 'politics' | 'macro' | 'sports' | 'culture' | 'tech'
 
 export interface PortedTweet {
   tweetId: string
@@ -30,12 +30,13 @@ export function inferTweetCategory(text: string): Exclude<WireCategory, 'all'> {
   if (/\b(trump|biden|senate|congress|white house|tariff|election|president|iran|israel|ukraine|russia|china|ceasefire|nato|pentagon|supreme court)\b/.test(s)) return 'politics'
   if (/\b(fed|fomc|powell|cpi|inflation|gdp|rate cut|treasury|recession|jobs report|unemployment|s&p|nasdaq|yields|oil|gold)\b/.test(s)) return 'macro'
   if (/\b(openai|anthropic|claude|gpt|nvidia|nvda|apple|tesla|spacex|ai|meta|google|microsoft|sam altman|elon)\b/.test(s)) return 'tech'
+  if (/\b(hip hop|rap|viral|celebrity|movie|album|tiktok|oscar|grammy|netflix|music|fight|drama|meme)\b/.test(s)) return 'culture'
   return 'crypto'
 }
 
 export function normalizeCachedRow(r: any): PortedTweet {
   const rawCat = String(r.category ?? 'crypto').toLowerCase()
-  const category = (['crypto', 'politics', 'macro', 'sports', 'tech'].includes(rawCat)
+  const category = (['crypto', 'politics', 'macro', 'sports', 'culture', 'tech'].includes(rawCat)
     ? rawCat
     : inferTweetCategory(String(r.body ?? ''))) as Exclude<WireCategory, 'all'>
   const coin = r.matched_perp_coin ?? r.matchedPerpCoin ?? null
@@ -244,7 +245,15 @@ export async function importTweetFromUrl(rawUrl: string): Promise<PortedTweet> {
   if (!t?.text) throw new Error('Tweet text unavailable.')
 
   const resolvedHandle = String(t.author?.screen_name ?? handle)
-  const video = t.media?.videos?.[0] ?? null
+  const extractVid = (obj: any) => {
+    if (obj?.media?.videos?.[0]?.url) {
+      return { url: obj.media.videos[0].url, thumb: obj.media.videos[0].thumbnail_url ?? null }
+    }
+    const vid = (obj?.media?.all ?? []).find((m: any) => (m?.type === 'video' || m?.type === 'gif') && m?.url)
+    if (vid) return { url: vid.url, thumb: vid.thumbnail_url ?? null }
+    return null
+  }
+  const video = extractVid(t) ?? (t.quote ? extractVid(t.quote) : null)
   return {
     tweetId: String(t.id ?? tweetId),
     authorHandle: resolvedHandle,
@@ -252,7 +261,7 @@ export async function importTweetFromUrl(rawUrl: string): Promise<PortedTweet> {
     authorAvatar: t.author?.avatar_url ?? null,
     authorVerified: Boolean(t.author?.verified ?? false),
     body: String(t.text).trim(),
-    mediaUrl: video?.thumbnail_url ?? t.media?.photos?.[0]?.url ?? null,
+    mediaUrl: video?.thumb ?? t.media?.photos?.[0]?.url ?? null,
     videoUrl: video?.url ?? null,
     tweetUrl: `https://x.com/${resolvedHandle}/status/${tweetId}`,
     category: inferTweetCategory(String(t.text)),

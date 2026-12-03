@@ -34,14 +34,14 @@ function loadLocalCache(): MatchedTweet[] {
 
 function saveLocalCache(items: MatchedTweet[]) {
   try {
-    localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(items.slice(0, 40)))
+    localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(items.slice(0, 60)))
   } catch {}
 }
 
 async function upsertTweetsToSupabase(items: MatchedTweet[]) {
   if (items.length === 0) return
   try {
-    const rows = items.slice(0, 35).map((t) => ({
+    const rows = items.slice(0, 45).map((t) => ({
       tweet_id: t.tweetId,
       author_handle: t.authorHandle,
       author_name: t.authorName,
@@ -108,7 +108,7 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
             .from('twitter_posts')
             .select('*')
             .order('created_at', { ascending: false })
-            .limit(45),
+            .limit(80),
         ).catch(() => ({ data: null, error: true })),
         fetchFreshTwitterWire().catch(() => [] as PortedTweet[]),
         getJupPredictionPool(force).catch(() => []),
@@ -118,22 +118,29 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
         ? (supaRes as any).data.map(normalizeCachedRow)
         : []
 
-      // Merge fresh wire + Supabase cache (dedupe by tweetId, preserve any cached manual match)
+      // Merge fresh wire + Supabase cache (dedupe by tweetId, preserve videoUrl + cached/Grok matches)
       const byId = new Map<string, PortedTweet>()
       for (const t of supaTweets) byId.set(t.tweetId, t)
       for (const t of freshWire) {
         const existing = byId.get(t.tweetId)
         byId.set(t.tweetId, {
           ...t,
+          videoUrl: existing?.videoUrl ?? t.videoUrl ?? null,
+          mediaUrl: existing?.mediaUrl ?? t.mediaUrl ?? null,
           matchedMarketId: existing?.matchedMarketId ?? t.matchedMarketId ?? null,
           matchedPerpCoin: existing?.matchedPerpCoin ?? t.matchedPerpCoin ?? null,
           matchScore: existing?.matchScore ?? t.matchScore ?? null,
+          matchReason: existing?.matchReason ?? t.matchReason ?? null,
         })
       }
 
-      const merged = Array.from(byId.values())
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-        .slice(0, 40)
+      // Never let text-only wire alerts evict verified video reels
+      const allSorted = Array.from(byId.values()).sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      )
+      const videoItems = allSorted.filter((t) => Boolean(t.videoUrl)).slice(0, 60)
+      const nonVideoItems = allSorted.filter((t) => !t.videoUrl).slice(0, 20)
+      const merged = [...videoItems, ...nonVideoItems]
 
       // 2) Match every tweet to live Jupiter Prediction markets + Jupiter Perps
       const existingById = new Map(get().tweets.map((t) => [t.tweetId, t]))
