@@ -295,8 +295,6 @@ function ReelSlide({
         overflow: 'hidden',
         flexShrink: 0,
         backgroundColor: '#000',
-        display: 'flex',
-        flexDirection: 'column',
         scrollSnapAlign: 'start',
         scrollSnapStop: 'always',
         contain: 'layout paint size',
@@ -306,15 +304,18 @@ function ReelSlide({
         fontFamily: GEIST,
       }}
     >
-      {/* Video stage: fills upper viewport cleanly, zero overlap with info stack below */}
+      {/* Fullscreen edge-to-edge video layer: always spans 100% width touching left/right screen edges,
+          never squished horizontally by the bottom stack, and can bleed cleanly behind text & Yes/No pills */}
       <div
         onClick={handleVideoTap}
         style={{
-          flex: 1,
-          minHeight: 0,
-          width: '100%',
-          position: 'relative',
+          position: 'absolute',
+          inset: 0,
+          zIndex: 1,
           backgroundColor: '#000',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
           cursor: 'pointer',
           overflow: 'hidden',
         }}
@@ -326,11 +327,13 @@ function ReelSlide({
             loading="eager"
             style={{
               position: 'absolute',
-              inset: 0,
+              left: 0,
+              right: 0,
+              top: '50%',
+              transform: 'translateY(-50%)',
               width: '100%',
-              height: '100%',
-              objectFit: 'contain',
-              backgroundColor: '#000',
+              height: 'auto',
+              display: 'block',
               opacity: videoReady ? 0 : 1,
               transition: 'opacity 0.16s ease',
               pointerEvents: 'none',
@@ -364,13 +367,10 @@ function ReelSlide({
             }
           }}
           style={{
-            position: 'absolute',
-            inset: 0,
             width: '100%',
-            height: '100%',
-            objectFit: 'contain',
-            backgroundColor: 'transparent',
+            height: 'auto',
             display: 'block',
+            backgroundColor: 'transparent',
           }}
         />
 
@@ -410,14 +410,32 @@ function ReelSlide({
         )}
       </div>
 
-      {/* Bottom info stack directly under video — 1:1 with Nexus screenshot */}
+      {/* Bottom gradient scrim so text & pills stay crisp when tall videos extend behind them */}
       <div
         style={{
-          flexShrink: 0,
-          backgroundColor: '#000',
+          position: 'absolute',
+          bottom: 0,
+          left: 0,
+          right: 0,
+          height: '54%',
+          background: 'linear-gradient(transparent 0%, rgba(0,0,0,0.58) 42%, rgba(0,0,0,0.94) 100%)',
+          pointerEvents: 'none',
+          zIndex: 2,
+        }}
+      />
+
+      {/* Bottom info stack anchored over scrim — 1:1 with Nexus screenshot */}
+      <div
+        style={{
+          position: 'absolute',
+          bottom: 0,
+          left: 0,
+          right: 0,
+          zIndex: 4,
           padding: '12px 14px 16px',
-          opacity: isScrubbing ? 0.15 : 1,
+          opacity: isScrubbing ? 0 : 1,
           transition: 'opacity 0.15s ease',
+          pointerEvents: isScrubbing ? 'none' : 'auto',
         }}
       >
         {/* 1. X profile row: avatar + @handle + relative time */}
