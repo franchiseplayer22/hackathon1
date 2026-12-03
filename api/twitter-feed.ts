@@ -27,6 +27,7 @@ interface RawCachedTweet {
   author_verified: boolean
   body: string
   media_url: string | null
+  video_url: string | null
   tweet_url: string
   category: string
   created_at: string
@@ -55,7 +56,12 @@ async function fetchFromTwitterApiIo(apiKey: string): Promise<RawCachedTweet[]> 
     .slice(0, 30)
     .map((t) => {
       const handle = String(t.author?.userName ?? t.author?.screen_name ?? 'news').replace(/^@/, '')
-      const media = t.extendedEntities?.media?.[0]?.media_url_https ?? t.media?.[0]?.url ?? null
+      const firstMedia = t.extendedEntities?.media?.[0] ?? t.media?.[0]
+      const mp4Variants = (firstMedia?.video_info?.variants ?? [])
+        .filter((v: any) => v?.content_type === 'video/mp4' && v?.url)
+        .sort((a: any, b: any) => (b.bitrate ?? 0) - (a.bitrate ?? 0))
+      const videoUrl = mp4Variants[0]?.url ?? null
+      const media = firstMedia?.media_url_https ?? firstMedia?.url ?? null
       return {
         tweet_id: String(t.id),
         author_handle: handle,
@@ -64,6 +70,7 @@ async function fetchFromTwitterApiIo(apiKey: string): Promise<RawCachedTweet[]> 
         author_verified: Boolean(t.author?.isBlueVerified ?? true),
         body: String(t.text).trim(),
         media_url: media,
+        video_url: videoUrl,
         tweet_url: `https://x.com/${handle}/status/${t.id}`,
         category: inferCategory(String(t.text)),
         created_at: t.createdAt ? new Date(t.createdAt).toISOString() : new Date().toISOString(),
@@ -102,6 +109,7 @@ async function fetchFromXBearer(token: string): Promise<RawCachedTweet[]> {
       author_verified: Boolean(u.verified ?? true),
       body: String(t.text).trim(),
       media_url: m?.url ?? m?.preview_image_url ?? null,
+      video_url: null,
       tweet_url: `https://x.com/${handle}/status/${t.id}`,
       category: inferCategory(String(t.text)),
       created_at: t.created_at ?? new Date().toISOString(),
@@ -137,6 +145,7 @@ async function fetchFromLiveWireFallback(): Promise<RawCachedTweet[]> {
             author_verified: true,
             body: title,
             media_url: it.image ?? null,
+            video_url: null,
             tweet_url: xMatch ? link : `https://x.com/search?q=${encodeURIComponent(title.slice(0, 80))}`,
             category: inferCategory(title),
             created_at: new Date(ts > 1e12 ? ts : ts * 1000).toISOString(),
@@ -165,6 +174,7 @@ async function fetchFromLiveWireFallback(): Promise<RawCachedTweet[]> {
           author_verified: true,
           body: String(it.title ?? '').trim(),
           media_url: it.imageurl ?? null,
+          video_url: null,
           tweet_url: String(it.url ?? 'https://x.com'),
           category: inferCategory(`${it.title ?? ''} ${it.categories ?? ''}`),
           created_at: new Date(Number(it.published_on ?? Date.now() / 1000) * 1000).toISOString(),

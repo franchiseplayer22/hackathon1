@@ -1,6 +1,6 @@
 // Vercel Serverless Function: GET /api/import-tweet?url=https://x.com/user/status/123456
-// Fetches any live public X/Twitter post via FxTwitter public API, caches it in Supabase,
-// and returns the normalized post so it immediately matches to Jupiter markets.
+// Fetches any live public X/Twitter post (including embedded MP4 video_url) via FxTwitter,
+// caches it in Supabase `twitter_posts`, and returns the normalized post.
 
 function parseTweetUrl(raw: string): { handle: string; tweetId: string } | null {
   const m = raw.trim().match(/(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com)\/([A-Za-z0-9_]{1,20})\/status\/(\d+)/i)
@@ -43,9 +43,11 @@ export default async function handler(req: any, res: any) {
     }
 
     const handle = String(t.author?.screen_name ?? parsed.handle)
+    const video = t.media?.videos?.[0] ?? null
+    const videoUrl = video?.url ?? null
     const mediaUrl =
+      video?.thumbnail_url ??
       t.media?.photos?.[0]?.url ??
-      t.media?.videos?.[0]?.thumbnail_url ??
       null
 
     const cached = {
@@ -56,6 +58,7 @@ export default async function handler(req: any, res: any) {
       author_verified: Boolean(t.author?.verified ?? false),
       body: String(t.text).trim(),
       media_url: mediaUrl,
+      video_url: videoUrl,
       tweet_url: `https://x.com/${handle}/status/${parsed.tweetId}`,
       category: inferCategory(String(t.text)),
       created_at: t.created_timestamp

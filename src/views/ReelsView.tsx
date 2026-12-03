@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   RefreshCw, Link2, Check, ExternalLink, Search, X,
-  SlidersHorizontal, ChevronUp, ChevronDown,
+  SlidersHorizontal, ChevronUp, ChevronDown, Volume2, VolumeX, Play,
 } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import type { MarketRef } from '@/constants/models'
@@ -32,10 +32,17 @@ function XMark({ size = 13 }: { size?: number }) {
   )
 }
 
-function ReelTweetText({ text }: { text: string }) {
+function ReelTweetText({ text, compact }: { text: string; compact?: boolean }) {
   const parts = text.split(/(\$[A-Za-z]{2,10}|@[A-Za-z0-9_]+|#[A-Za-z0-9_]+)/g)
   return (
-    <div style={{ fontSize: 17, color: '#FFFFFF', lineHeight: '24px', fontWeight: 450, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+    <div style={{
+      fontSize: compact ? 14.5 : 17,
+      color: '#FFFFFF',
+      lineHeight: compact ? '20px' : '24px',
+      fontWeight: 450,
+      whiteSpace: 'pre-wrap',
+      wordBreak: 'break-word',
+    }}>
       {parts.map((part, i) => {
         if (/^\$[A-Za-z]{2,10}$/.test(part)) {
           return <span key={i} style={{ color: '#00C805', fontWeight: 700, fontFamily: GEIST }}>{part}</span>
@@ -49,16 +56,164 @@ function ReelTweetText({ text }: { text: string }) {
   )
 }
 
+function ReelVideoPlayer({
+  src,
+  poster,
+  isActive,
+  muted,
+  onToggleMute,
+  maxHeight,
+}: {
+  src: string
+  poster?: string | null
+  isActive: boolean
+  muted: boolean
+  onToggleMute: () => void
+  maxHeight: number
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const [paused, setPaused] = useState(false)
+  const [progress, setProgress] = useState(0)
+
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    if (isActive && !paused) {
+      v.play().catch(() => {})
+    } else {
+      v.pause()
+      if (!isActive) {
+        v.currentTime = 0
+        setPaused(false)
+      }
+    }
+  }, [isActive, paused])
+
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.muted = muted
+  }, [muted])
+
+  function togglePlay() {
+    const v = videoRef.current
+    if (!v) return
+    if (v.paused) {
+      setPaused(false)
+      v.play().catch(() => {})
+    } else {
+      setPaused(true)
+      v.pause()
+    }
+  }
+
+  return (
+    <div
+      onClick={togglePlay}
+      style={{
+        position: 'relative',
+        borderRadius: 14,
+        overflow: 'hidden',
+        backgroundColor: '#000',
+        border: '1px solid rgba(255,255,255,0.09)',
+        cursor: 'pointer',
+        maxHeight,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+      }}
+    >
+      <video
+        ref={videoRef}
+        src={src}
+        poster={poster ?? undefined}
+        loop
+        playsInline
+        muted={muted}
+        preload={isActive ? 'auto' : 'metadata'}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget
+          if (v.duration > 0) setProgress((v.currentTime / v.duration) * 100)
+        }}
+        style={{
+          width: '100%',
+          maxHeight,
+          objectFit: 'contain',
+          display: 'block',
+          backgroundColor: '#000',
+        }}
+      />
+
+      {paused && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'rgba(0,0,0,0.28)',
+          }}
+        >
+          <div style={{
+            width: 52, height: 52, borderRadius: '50%',
+            backgroundColor: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}>
+            <Play size={22} color="#fff" fill="#fff" style={{ marginLeft: 2 }} />
+          </div>
+        </div>
+      )}
+
+      {/* Mute toggle */}
+      <button
+        onClick={(e) => { e.stopPropagation(); onToggleMute() }}
+        aria-label={muted ? 'Unmute' : 'Mute'}
+        style={{
+          position: 'absolute',
+          right: 10,
+          bottom: 12,
+          width: 34,
+          height: 34,
+          borderRadius: '50%',
+          backgroundColor: 'rgba(0,0,0,0.65)',
+          backdropFilter: 'blur(8px)',
+          border: '1px solid rgba(255,255,255,0.16)',
+          color: '#fff',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: 'pointer',
+        }}
+      >
+        {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+      </button>
+
+      {/* Thin playback progress line */}
+      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 2.5, backgroundColor: 'rgba(255,255,255,0.14)' }}>
+        <div style={{ height: '100%', width: `${progress}%`, backgroundColor: '#fff', transition: 'width 0.15s linear' }} />
+      </div>
+    </div>
+  )
+}
+
 function ReelSlide({
   tweet,
   index,
   total,
   isDesktop,
+  isActive,
+  muted,
+  onToggleMute,
+  registerRef,
 }: {
   tweet: MatchedTweet
   index: number
   total: number
   isDesktop: boolean
+  isActive: boolean
+  muted: boolean
+  onToggleMute: () => void
+  registerRef: (el: HTMLElement | null) => void
 }) {
   const openTrade = useTradeSheetStore((s) => s.open)
   const setManualMarket = useTwitterFeedStore((s) => s.setManualMarket)
@@ -99,9 +254,12 @@ function ReelSlide({
 
   const initial = (tweet.authorName || tweet.authorHandle || 'X').trim()[0]?.toUpperCase() || 'X'
   const perpCoin = tweet.matchedPerp ?? tweet.matchedPerpCoin ?? null
+  const hasVideo = Boolean(tweet.videoUrl)
 
   return (
     <section
+      ref={registerRef}
+      data-reel-index={index}
       style={{
         height: '100%',
         scrollSnapAlign: 'start',
@@ -116,33 +274,28 @@ function ReelSlide({
       <div
         style={{
           flex: 1,
-          maxHeight: isDesktop ? 660 : '100%',
+          maxHeight: isDesktop ? 700 : '100%',
           display: 'flex',
           flexDirection: 'column',
           backgroundColor: '#0B0B0F',
           border: '1px solid rgba(255,255,255,0.08)',
           borderRadius: 20,
-          padding: isDesktop ? '18px 20px' : '16px 14px',
+          padding: isDesktop ? '16px 18px' : '14px 14px',
           overflow: 'hidden',
         }}
       >
         {/* Top author bar */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexShrink: 0 }}>
-          <a
-            href={tweet.tweetUrl}
-            target="_blank"
-            rel="noreferrer"
-            style={{ textDecoration: 'none', flexShrink: 0 }}
-          >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexShrink: 0 }}>
+          <a href={tweet.tweetUrl} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', flexShrink: 0 }}>
             <div style={{
-              width: 40, height: 40, borderRadius: '50%',
+              width: 38, height: 38, borderRadius: '50%',
               backgroundColor: '#1A1A22', border: '1px solid #2A2A36',
               display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
             }}>
               {tweet.authorAvatar ? (
                 <img src={tweet.authorAvatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
               ) : (
-                <span style={{ fontSize: 15, fontWeight: 700, color: '#EDEDF0' }}>{initial}</span>
+                <span style={{ fontSize: 14, fontWeight: 700, color: '#EDEDF0' }}>{initial}</span>
               )}
             </div>
           </a>
@@ -152,13 +305,13 @@ function ReelSlide({
                 href={tweet.tweetUrl}
                 target="_blank"
                 rel="noreferrer"
-                style={{ fontSize: 15, fontWeight: 700, color: '#fff', textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                style={{ fontSize: 14.5, fontWeight: 700, color: '#fff', textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
               >
                 {tweet.authorName}
               </a>
-              <span style={{ color: '#71767B', display: 'inline-flex' }}><XMark size={12} /></span>
+              <span style={{ color: '#71767B', display: 'inline-flex' }}><XMark size={11.5} /></span>
             </div>
-            <div style={{ fontSize: 12.5, color: '#71767B', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ fontSize: 12, color: '#71767B', display: 'flex', alignItems: 'center', gap: 6 }}>
               <span>@{tweet.authorHandle}</span>
               <span>·</span>
               <span>{relativeTime(tweet.createdAt)}</span>
@@ -181,26 +334,59 @@ function ReelSlide({
           </div>
         </div>
 
-        {/* Center tweet content (scrolls only if very long) */}
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 12, scrollbarWidth: 'none' }}>
-          <ReelTweetText text={tweet.body} />
-          {tweet.mediaUrl && (
-            <img
-              src={tweet.mediaUrl}
-              alt=""
-              style={{
-                borderRadius: 12,
-                width: '100%',
-                maxHeight: isDesktop ? 220 : 190,
-                objectFit: 'cover',
-                border: '1px solid rgba(255,255,255,0.08)',
-              }}
-            />
+        {/* Center media (autoplay video or photo) + tweet copy */}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: hasVideo ? 'flex-start' : 'center',
+            gap: 10,
+            scrollbarWidth: 'none',
+          }}
+        >
+          {hasVideo && tweet.videoUrl ? (
+            <>
+              <ReelVideoPlayer
+                src={tweet.videoUrl}
+                poster={tweet.mediaUrl}
+                isActive={isActive}
+                muted={muted}
+                onToggleMute={onToggleMute}
+                maxHeight={isDesktop ? 320 : 260}
+              />
+              <ReelTweetText text={tweet.body} compact />
+            </>
+          ) : (
+            <>
+              <ReelTweetText text={tweet.body} />
+              {tweet.mediaUrl && (
+                <img
+                  src={tweet.mediaUrl}
+                  alt=""
+                  style={{
+                    borderRadius: 12,
+                    width: '100%',
+                    maxHeight: isDesktop ? 240 : 200,
+                    objectFit: 'cover',
+                    border: '1px solid rgba(255,255,255,0.08)',
+                  }}
+                />
+              )}
+            </>
           )}
         </div>
 
         {/* Bottom anchored Jupiter market match + trade actions */}
-        <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.07)', flexShrink: 0 }}>
+        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.07)', flexShrink: 0 }}>
+          {tweet.matchReason && (
+            <div style={{ fontSize: 11, color: '#8E8E93', marginBottom: 4 }}>
+              Matched · {tweet.matchReason}
+            </div>
+          )}
+
           {tweet.matchedMarket && (
             <div style={{ marginBottom: 8 }}>
               <MarketEmbed market={tweet.matchedMarket} showTradeButtons />
@@ -319,6 +505,7 @@ function ReelSlide({
 export default function ReelsView() {
   const isDesktop = useIsDesktop()
   const scrollerRef = useRef<HTMLDivElement>(null)
+  const slideRefs = useRef<Map<number, HTMLElement>>(new Map())
 
   const tweets = useTwitterFeedStore((s) => s.tweets)
   const loading = useTwitterFeedStore((s) => s.loading)
@@ -329,6 +516,9 @@ export default function ReelsView() {
 
   const [category, setCategory] = useState<WireCategory>('all')
   const [matchedOnly, setMatchedOnly] = useState(false)
+  const [videosOnly, setVideosOnly] = useState(false)
+  const [muted, setMuted] = useState(true)
+  const [activeIndex, setActiveIndex] = useState(0)
   const [importOpen, setImportOpen] = useState(false)
   const [urlInput, setUrlInput] = useState('')
   const [importError, setImportError] = useState<string | null>(null)
@@ -343,8 +533,28 @@ export default function ReelsView() {
   const visible = tweets.filter((t) => {
     if (category !== 'all' && t.category !== category) return false
     if (matchedOnly && !t.matchedMarket && !t.matchedPerp && !t.matchedPerpCoin) return false
+    if (videosOnly && !t.videoUrl) return false
     return true
   })
+
+  // Track which reel is currently snapped into view so only that video autoplays
+  useEffect(() => {
+    const root = scrollerRef.current
+    if (!root) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+            const idx = Number((entry.target as HTMLElement).dataset.reelIndex)
+            if (Number.isFinite(idx)) setActiveIndex(idx)
+          }
+        }
+      },
+      { root, threshold: 0.6 },
+    )
+    slideRefs.current.forEach((el) => observer.observe(el))
+    return () => observer.disconnect()
+  }, [visible.length, category, matchedOnly, videosOnly])
 
   function stepReel(dir: 1 | -1) {
     const el = scrollerRef.current
@@ -353,16 +563,16 @@ export default function ReelsView() {
   }
 
   useEffect(() => {
-    if (!isDesktop) return
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
       if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); stepReel(1) }
       if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); stepReel(-1) }
+      if (e.key === 'm' || e.key === 'M') setMuted((m) => !m)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [isDesktop])
+  }, [])
 
   async function handleImport(e: React.FormEvent) {
     e.preventDefault()
@@ -373,6 +583,7 @@ export default function ReelsView() {
       await importTweet(urlInput.trim())
       setUrlInput('')
       setImportSuccess(true)
+      setActiveIndex(0)
       scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
       setTimeout(() => { setImportSuccess(false); setImportOpen(false) }, 1200)
     } catch (err: any) {
@@ -415,7 +626,7 @@ export default function ReelsView() {
             return (
               <button
                 key={c.id}
-                onClick={() => { setCategory(c.id); scrollerRef.current?.scrollTo({ top: 0 }) }}
+                onClick={() => { setCategory(c.id); setActiveIndex(0); scrollerRef.current?.scrollTo({ top: 0 }) }}
                 style={{
                   background: on ? 'rgba(255,255,255,0.14)' : 'transparent',
                   border: `1px solid ${on ? 'rgba(255,255,255,0.28)' : C.divider}`,
@@ -434,6 +645,23 @@ export default function ReelsView() {
           })}
 
           <div style={{ flex: 1, minWidth: 6 }} />
+
+          <button
+            onClick={() => setVideosOnly((v) => !v)}
+            style={{
+              background: videosOnly ? 'rgba(255,255,255,0.14)' : 'transparent',
+              border: `1px solid ${videosOnly ? 'rgba(255,255,255,0.3)' : C.divider}`,
+              borderRadius: 999,
+              padding: '4px 10px',
+              fontSize: 11.5,
+              fontWeight: 600,
+              color: videosOnly ? '#fff' : C.secondary,
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            Videos
+          </button>
 
           <button
             onClick={() => setMatchedOnly((v) => !v)}
@@ -485,7 +713,7 @@ export default function ReelsView() {
               <input
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="Paste any x.com/user/status/... link to match Jupiter markets"
+                placeholder="Paste any x.com/user/status/... link (supports videos!)"
                 style={{
                   flex: 1, backgroundColor: '#16161C', border: `1px solid ${C.divider}`,
                   borderRadius: 10, padding: '8px 11px', fontSize: 13, color: '#fff', outline: 'none',
@@ -519,7 +747,9 @@ export default function ReelsView() {
           </div>
         ) : visible.length === 0 ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1, padding: 32, color: C.secondary, fontSize: 14, textAlign: 'center' }}>
-            No matching X reels yet. Try All or paste an X link above.
+            {videosOnly
+              ? 'No video reels cached yet. Paste an X video link above or trigger the Grok sync cron.'
+              : 'No matching X reels yet. Try All or paste an X link above.'}
           </div>
         ) : (
           <div
@@ -530,6 +760,7 @@ export default function ReelsView() {
               height: '100%',
               overflowY: 'auto',
               scrollSnapType: 'y mandatory',
+              overscrollBehaviorY: 'contain',
               scrollbarWidth: 'none',
               WebkitOverflowScrolling: 'touch',
             }}
@@ -541,6 +772,13 @@ export default function ReelsView() {
                 index={idx}
                 total={visible.length}
                 isDesktop={isDesktop}
+                isActive={idx === activeIndex}
+                muted={muted}
+                onToggleMute={() => setMuted((m) => !m)}
+                registerRef={(el) => {
+                  if (el) slideRefs.current.set(idx, el)
+                  else slideRefs.current.delete(idx)
+                }}
               />
             ))}
           </div>

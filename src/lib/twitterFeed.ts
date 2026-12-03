@@ -12,12 +12,14 @@ export interface PortedTweet {
   authorVerified: boolean
   body: string
   mediaUrl?: string | null
+  videoUrl?: string | null
   tweetUrl: string
   category: Exclude<WireCategory, 'all'>
   createdAt: string
   matchedMarketId?: string | null
   matchedPerpCoin?: 'SOL' | 'ETH' | 'BTC' | null
   matchScore?: number | null
+  matchReason?: string | null
   source?: string
 }
 
@@ -45,12 +47,14 @@ export function normalizeCachedRow(r: any): PortedTweet {
     authorVerified: Boolean(r.author_verified ?? r.authorVerified ?? true),
     body: String(r.body ?? '').trim(),
     mediaUrl: r.media_url ?? r.mediaUrl ?? null,
+    videoUrl: r.video_url ?? r.videoUrl ?? null,
     tweetUrl: String(r.tweet_url ?? r.tweetUrl ?? 'https://x.com'),
     category,
     createdAt: r.created_at ?? r.createdAt ?? new Date().toISOString(),
     matchedMarketId: r.matched_market_id ?? r.matchedMarketId ?? null,
     matchedPerpCoin: coin === 'SOL' || coin === 'ETH' || coin === 'BTC' ? coin : null,
     matchScore: r.match_score != null ? Number(r.match_score) : null,
+    matchReason: r.match_reason ?? r.matchReason ?? null,
     source: r.source ?? 'wire',
   }
 }
@@ -240,6 +244,7 @@ export async function importTweetFromUrl(rawUrl: string): Promise<PortedTweet> {
   if (!t?.text) throw new Error('Tweet text unavailable.')
 
   const resolvedHandle = String(t.author?.screen_name ?? handle)
+  const video = t.media?.videos?.[0] ?? null
   return {
     tweetId: String(t.id ?? tweetId),
     authorHandle: resolvedHandle,
@@ -247,7 +252,8 @@ export async function importTweetFromUrl(rawUrl: string): Promise<PortedTweet> {
     authorAvatar: t.author?.avatar_url ?? null,
     authorVerified: Boolean(t.author?.verified ?? false),
     body: String(t.text).trim(),
-    mediaUrl: t.media?.photos?.[0]?.url ?? t.media?.videos?.[0]?.thumbnail_url ?? null,
+    mediaUrl: video?.thumbnail_url ?? t.media?.photos?.[0]?.url ?? null,
+    videoUrl: video?.url ?? null,
     tweetUrl: `https://x.com/${resolvedHandle}/status/${tweetId}`,
     category: inferTweetCategory(String(t.text)),
     createdAt: t.created_timestamp

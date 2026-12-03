@@ -49,6 +49,7 @@ async function upsertTweetsToSupabase(items: MatchedTweet[]) {
       author_verified: t.authorVerified,
       body: t.body,
       media_url: t.mediaUrl ?? null,
+      video_url: t.videoUrl ?? null,
       tweet_url: t.tweetUrl,
       category: t.category,
       created_at: t.createdAt,
@@ -56,6 +57,7 @@ async function upsertTweetsToSupabase(items: MatchedTweet[]) {
       matched_market_id: t.matchedMarket?.id ?? t.matchedMarketId ?? null,
       matched_perp_coin: t.matchedPerp ?? t.matchedPerpCoin ?? null,
       match_score: t.matchScore ?? null,
+      match_reason: t.matchReason ?? null,
       source: t.source ?? 'wire',
     }))
     await supabase.from('twitter_posts').upsert(rows, { onConflict: 'tweet_id' })
