@@ -21,12 +21,62 @@ export interface MatchedTweet extends PortedTweet {
 const LOCAL_CACHE_KEY = 'yuso_twitter_wire_v1'
 const REFRESH_COOLDOWN_MS = 90_000
 
+function extractStatusId(url: string): string | null {
+  const m = url.match(/\/status\/(\d+)/i)
+  return m ? m[1] : null
+}
+
+function bodyFingerprint(body: string): string {
+  return body
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/^(\*|breaking:|just in:|alert:|update:|rt\s+@\w+:?)\s*/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .slice(0, 72)
+}
+
+function dedupeTweets<T extends PortedTweet>(items: T[]): T[] {
+  // Prefer richer entries first: has videoUrl, has matchedMarketId, newer createdAt
+  const ranked = [...items].sort((a, b) => {
+    const vidDiff = Number(Boolean(b.videoUrl)) - Number(Boolean(a.videoUrl))
+    if (vidDiff !== 0) return vidDiff
+    const mktDiff = Number(Boolean(b.matchedMarketId)) - Number(Boolean(a.matchedMarketId))
+    if (mktDiff !== 0) return mktDiff
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  })
+
+  const seenIds = new Set<string>()
+  const seenVideos = new Set<string>()
+  const seenBodies = new Set<string>()
+  const out: T[] = []
+
+  for (const t of ranked) {
+    const statusId = extractStatusId(t.tweetUrl)
+    const vidKey = t.videoUrl ? t.videoUrl.split('?')[0] : null
+    const fp = bodyFingerprint(t.body)
+
+    if (seenIds.has(t.tweetId)) continue
+    if (statusId && seenIds.has(statusId)) continue
+    if (vidKey && seenVideos.has(vidKey)) continue
+    if (fp.length >= 24 && seenBodies.has(fp)) continue
+
+    seenIds.add(t.tweetId)
+    if (statusId) seenIds.add(statusId)
+    if (vidKey) seenVideos.add(vidKey)
+    if (fp.length >= 24) seenBodies.add(fp)
+    out.push(t)
+  }
+
+  return out.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+}
+
 function loadLocalCache(): MatchedTweet[] {
   try {
     const raw = localStorage.getItem(LOCAL_CACHE_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : []
+    return Array.isArray(parsed) ? dedupeTweets(parsed) : []
   } catch {
     return []
   }
@@ -134,10 +184,9 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
         })
       }
 
-      // Keep verified video reels + regular wire posts (desktop mixes both; mobile shows video reels)
-      const allSorted = Array.from(byId.values()).sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      )
+      // Dedupe across tweetId, canonical status ID, videoUrl, and normalized headline text
+      // (prevents TreeNews / Grok / multi-source reposts from showing the same post twice)
+      const allSorted = dedupeTweets(Array.from(byId.values()))
       const videoItems = allSorted.filter((t) => Boolean(t.videoUrl)).slice(0, 45)
       const nonVideoItems = allSorted.filter((t) => !t.videoUrl).slice(0, 35)
       const merged = [...videoItems, ...nonVideoItems]
