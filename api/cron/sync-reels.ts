@@ -143,7 +143,7 @@ const MATCH_ALIASES: Record<string, string[]> = {
   oil: ['crude', 'wti'], crude: ['oil', 'wti'], wti: ['oil', 'crude'],
   gta: ['gta6', 'grand', 'theft', 'auto', 'rockstar'], gta6: ['gta', 'grand', 'theft', 'auto', 'rockstar'],
   nvda: ['nvidia'], tsla: ['tesla'], elon: ['musk'], musk: ['elon'],
-  lebanon: ['beirut', 'hezbollah', 'israel'], beirut: ['lebanon', 'hezbollah', 'israel'], gaza: ['israel', 'hamas', 'ceasefire'],
+  lebanon: ['beirut'], beirut: ['lebanon'],
 }
 
 const SPORTS_CATS = new Set(['sports', 'esports'])

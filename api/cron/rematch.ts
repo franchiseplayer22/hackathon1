@@ -61,9 +61,8 @@ const ALIAS_EXPAND: Record<string, string[]> = {
   tsla: ['tesla'],
   elon: ['musk'],
   musk: ['elon'],
-  lebanon: ['beirut', 'hezbollah', 'israel'],
-  beirut: ['lebanon', 'hezbollah', 'israel'],
-  gaza: ['israel', 'hamas', 'ceasefire'],
+  beirut: ['lebanon'],
+  lebanon: ['beirut'],
 }
 
 function extractWords(text: string): Set<string> {
