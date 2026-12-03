@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   RefreshCw, Link2, Check, ExternalLink, Search, X,
@@ -92,12 +92,22 @@ function DesktopVideoPlayer({
     setSrc(getDirectVideoUrl(rawUrl))
   }, [rawUrl])
 
-  // Pre-warm buffer ONCE when a next-up video mounts so swiping is instant
+  // Pre-warm buffer ONCE when a next-up video mounts, and forcefully release decoder on unmount
   useEffect(() => {
     const v = videoRef.current
     if (!v || !shouldPreload || isActive) return
     if (v.readyState === 0) v.load()
   }, [shouldPreload, isActive, src])
+
+  useEffect(() => {
+    const v = videoRef.current
+    return () => {
+      if (!v) return
+      v.pause()
+      v.removeAttribute('src')
+      v.load()
+    }
+  }, [])
 
   const tryPlay = useCallback(() => {
     const v = videoRef.current
@@ -846,7 +856,8 @@ function DesktopReelsView() {
             }}
           >
             {visible.map((tweet, idx) => {
-              const inWindow = idx >= activeIndex - 2 && idx <= activeIndex + 3
+              // Keep 1 above + active + 3 below; unload 2+ above immediately to free decoder slots
+              const inWindow = idx >= activeIndex - 1 && idx <= activeIndex + 3
               if (!inWindow) {
                 return (
                   <section
@@ -918,8 +929,19 @@ function DesktopReelsView() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// MOBILE: 100% fullscreen edge-to-edge Nexus video Reels (videos only, markets only)
+// MOBILE: 100% fullscreen edge-to-edge Nexus video Reels with 5-player rolling pool
+// Active + 3 ahead preloading + 1 behind warm; 2+ above immediately unloaded & recycled.
 // ═══════════════════════════════════════════════════════════════════════════════
+
+const REEL_PLAYER_POOL_SIZE = 5
+
+interface PooledReelPlayer {
+  el: HTMLVideoElement
+  slotId: string | null
+  rawUrl: string | null
+  src: string | null
+  triedProxy: boolean
+}
 
 function MobileReelSlide({
   tweet,
@@ -928,6 +950,7 @@ function MobileReelSlide({
   shouldPreload,
   muted,
   registerRef,
+  registerVideoHost,
 }: {
   tweet: MatchedTweet
   index: number
@@ -935,17 +958,16 @@ function MobileReelSlide({
   shouldPreload: boolean
   muted: boolean
   registerRef: (el: HTMLElement | null) => void
+  registerVideoHost: (slotId: string, el: HTMLDivElement | null) => void
 }) {
   const navigate = useNavigate()
   const openTrade = useTradeSheetStore((s) => s.open)
   const openPredict = usePredictSheetStore((s) => s.open)
 
-  const videoRef = useRef<HTMLVideoElement>(null)
+  const videoHostRef = useRef<HTMLDivElement | null>(null)
   const scrubBarRef = useRef<HTMLDivElement>(null)
   const pauseIconTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const rawVideoUrl = tweet.videoUrl || ''
-  const [videoSrc, setVideoSrc] = useState(() => getDirectVideoUrl(rawVideoUrl))
   const [videoReady, setVideoReady] = useState(false)
   const [userPaused, setUserPaused] = useState(false)
   const [showPauseIcon, setShowPauseIcon] = useState(false)
@@ -963,6 +985,15 @@ function MobileReelSlide({
   const [selectedSubId, setSelectedSubId] = useState<string | null>(null)
   const fetchedEventRef = useRef<string | null>(null)
 
+  const getVideoElement = useCallback((): HTMLVideoElement | null => {
+    return videoHostRef.current?.querySelector('video[data-reel-player="true"]') as HTMLVideoElement | null
+  }, [])
+
+  const setVideoHost = useCallback((el: HTMLDivElement | null) => {
+    videoHostRef.current = el
+    registerVideoHost(tweet.tweetId, el)
+  }, [registerVideoHost, tweet.tweetId])
+
   useEffect(() => {
     const eventId = market?.eventId
     if ((!isActive && !shouldPreload) || !eventId || fetchedEventRef.current === eventId) return
@@ -972,76 +1003,66 @@ function MobileReelSlide({
       .catch(() => {})
   }, [isActive, shouldPreload, market?.eventId])
 
+  // Bind pooled <video> events whenever the pool mounts/swaps a player into this host
   useEffect(() => {
-    setVideoSrc(getDirectVideoUrl(rawVideoUrl))
-    setVideoReady(false)
-  }, [rawVideoUrl])
+    const host = videoHostRef.current
+    if (!host) return
 
-  // Pre-warm buffer ONCE when next-up slide mounts so scrolling to it starts playing in <50ms
-  useEffect(() => {
-    const v = videoRef.current
-    if (!v || !shouldPreload || isActive) return
-    if (v.readyState === 0) v.load()
-  }, [shouldPreload, isActive, videoSrc])
-
-  useEffect(() => {
-    const v = videoRef.current
-    if (!v) return
-    v.defaultMuted = muted
-    v.muted = muted
-    v.volume = 1
-  }, [muted])
-
-  const tryPlay = useCallback(() => {
-    const v = videoRef.current
-    if (!v || !isActive || userPaused) return
-    if (document.visibilityState === 'hidden') return
-    v.muted = muted
-    const p = v.play()
-    if (p && typeof p.catch === 'function') {
-      p.catch(() => {
-        if (!v.muted) {
-          v.muted = true
-          v.play().catch(() => {})
-        }
-      })
-    }
-  }, [isActive, userPaused, muted])
-
-  useEffect(() => {
-    const v = videoRef.current
-    if (!v) return
-
-    if (isActive && !userPaused) {
-      // NEVER call v.load() on activation — that wipes the preloaded buffer and forces a 5s restart!
-      if (v.readyState >= 2) setVideoReady(true)
-      tryPlay()
-    } else {
-      v.pause()
-      if (!isActive) {
-        if (v.currentTime > 0) v.currentTime = 0
-        setUserPaused(false)
-        setCaptionExpanded(false)
-        setMoreOpen(false)
+    let cleanup: (() => void) | null = null
+    const bind = () => {
+      cleanup?.()
+      const v = getVideoElement()
+      if (!v) {
+        cleanup = null
+        return
+      }
+      const markReady = () => setVideoReady(true)
+      const onMeta = () => setDuration(v.duration || 0)
+      const onTime = () => {
+        if (isScrubbing) return
+        setCurrentTime(v.currentTime)
+        setProgress(v.duration ? v.currentTime / v.duration : 0)
+      }
+      if (v.readyState >= 2) markReady()
+      onMeta()
+      onTime()
+      v.addEventListener('loadeddata', markReady)
+      v.addEventListener('canplay', markReady)
+      v.addEventListener('playing', markReady)
+      v.addEventListener('loadedmetadata', onMeta)
+      v.addEventListener('timeupdate', onTime)
+      cleanup = () => {
+        v.removeEventListener('loadeddata', markReady)
+        v.removeEventListener('canplay', markReady)
+        v.removeEventListener('playing', markReady)
+        v.removeEventListener('loadedmetadata', onMeta)
+        v.removeEventListener('timeupdate', onTime)
       }
     }
-  }, [isActive, userPaused, videoSrc, tryPlay])
+
+    bind()
+    const mo = new MutationObserver(bind)
+    mo.observe(host, { childList: true })
+    return () => {
+      mo.disconnect()
+      cleanup?.()
+    }
+  }, [getVideoElement, isScrubbing, tweet.tweetId])
 
   useEffect(() => {
-    const onVis = () => {
-      if (document.visibilityState === 'visible') tryPlay()
-      else videoRef.current?.pause()
+    if (!isActive) {
+      setUserPaused(false)
+      setCaptionExpanded(false)
+      setMoreOpen(false)
     }
-    document.addEventListener('visibilitychange', onVis)
-    return () => document.removeEventListener('visibilitychange', onVis)
-  }, [tryPlay])
+  }, [isActive])
 
   function handleVideoTap() {
     if (captionExpanded) {
       setCaptionExpanded(false)
       return
     }
-    const v = videoRef.current
+    const v = getVideoElement()
     if (!v) return
     if (v.paused || v.ended) {
       setUserPaused(false)
@@ -1061,7 +1082,7 @@ function MobileReelSlide({
 
   const updateScrub = useCallback((clientX: number) => {
     const bar = scrubBarRef.current
-    const v = videoRef.current
+    const v = getVideoElement()
     if (!bar || !v || !v.duration) return
     const rect = bar.getBoundingClientRect()
     const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
@@ -1069,7 +1090,7 @@ function MobileReelSlide({
     setProgress(pct)
     setCurrentTime(pct * v.duration)
     v.currentTime = pct * v.duration
-  }, [])
+  }, [getVideoElement])
 
   const updateScrubRef = useRef(updateScrub)
   updateScrubRef.current = updateScrub
@@ -1091,7 +1112,7 @@ function MobileReelSlide({
     const onTouchEnd = (e: TouchEvent) => {
       e.stopPropagation()
       setIsScrubbing(false)
-      const v = videoRef.current
+      const v = getVideoElement()
       if (v && v.duration) {
         v.currentTime = progressRef.current * v.duration
         if (!userPaused) v.play().catch(() => {})
@@ -1105,7 +1126,7 @@ function MobileReelSlide({
       el.removeEventListener('touchmove', onTouchMove)
       el.removeEventListener('touchend', onTouchEnd)
     }
-  }, [userPaused])
+  }, [getVideoElement, userPaused])
 
   const openSiblings: Array<{ id: string; title: string; prob: number; outcomes: [string, string] }> = (() => {
     if (eventData && eventData.markets.length > 0) {
@@ -1213,38 +1234,11 @@ function MobileReelSlide({
           />
         )}
 
-        <video
-          ref={videoRef}
-          src={videoSrc}
-          poster={tweet.mediaUrl ?? undefined}
-          autoPlay={isActive}
-          loop
-          playsInline
-          muted={muted}
-          preload={isActive || shouldPreload ? 'auto' : 'metadata'}
-          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
-          onLoadedData={() => { setVideoReady(true); tryPlay() }}
-          onCanPlay={() => { setVideoReady(true); tryPlay() }}
-          onCanPlayThrough={() => { setVideoReady(true); tryPlay() }}
-          onPlaying={() => setVideoReady(true)}
-          onTimeUpdate={(e) => {
-            if (isScrubbing) return
-            const v = e.currentTarget
-            setCurrentTime(v.currentTime)
-            setProgress(v.duration ? v.currentTime / v.duration : 0)
-          }}
-          onError={() => {
-            const fallback = getProxyFallbackUrl(rawVideoUrl)
-            if (fallback && videoSrc !== fallback) {
-              setVideoSrc(fallback)
-            }
-          }}
-          style={{
-            width: '100%',
-            height: 'auto',
-            display: 'block',
-            backgroundColor: 'transparent',
-          }}
+        {/* Pooled <video> element gets mounted right into this host div (zero remount, instant preload) */}
+        <div
+          ref={setVideoHost}
+          data-reel-host={tweet.tweetId}
+          style={{ position: 'absolute', inset: 0 }}
         />
 
         {(showPauseIcon || userPaused) && (
@@ -1853,6 +1847,9 @@ function MobileReelSlide({
 function MobileReelsView() {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const slideRefs = useRef<Map<number, HTMLElement>>(new Map())
+  const videoHostRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+  const videoDockRef = useRef<HTMLDivElement>(null)
+  const pooledPlayersRef = useRef<PooledReelPlayer[]>([])
 
   const tweets = useTwitterFeedStore((s) => s.tweets)
   const loading = useTwitterFeedStore((s) => s.loading)
@@ -1864,6 +1861,7 @@ function MobileReelsView() {
   const [category, setCategory] = useState<WireCategory>('all')
   const [muted, setMuted] = useState(true)
   const [activeIndex, setActiveIndex] = useState(0)
+  const [hostVersion, setHostVersion] = useState(0)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [urlInput, setUrlInput] = useState('')
   const [importError, setImportError] = useState<string | null>(null)
@@ -1875,12 +1873,212 @@ function MobileReelsView() {
     return () => window.clearInterval(id)
   }, [])
 
-  const visible = tweets.filter((t) => {
-    if (!t.videoUrl) return false
-    if (!t.matchedMarket && !t.matchedPerp && !t.matchedPerpCoin) return false
-    if (category !== 'all' && t.category !== category) return false
-    return true
-  })
+  // Allocate a fixed pool of 5 hardware-friendly <video> elements once (exact Nexus MonitorClient architecture)
+  useEffect(() => {
+    const players: PooledReelPlayer[] = Array.from({ length: REEL_PLAYER_POOL_SIZE }, () => {
+      const el = document.createElement('video')
+      el.dataset.reelPlayer = 'true'
+      el.preload = 'auto'
+      el.loop = true
+      el.controls = false
+      el.defaultMuted = true
+      el.muted = true
+      el.volume = 1
+      el.autoplay = false
+      el.playsInline = true
+      el.disablePictureInPicture = true
+      el.setAttribute('playsinline', 'true')
+      el.setAttribute('webkit-playsinline', 'true')
+      // Edge-to-edge full X width, zero Y crop
+      el.style.position = 'absolute'
+      el.style.left = '0'
+      el.style.right = '0'
+      el.style.top = '50%'
+      el.style.transform = 'translateY(-50%)'
+      el.style.width = '100%'
+      el.style.height = 'auto'
+      el.style.display = 'block'
+      el.style.backgroundColor = 'transparent'
+      return { el, slotId: null, rawUrl: null, src: null, triedProxy: false }
+    })
+    pooledPlayersRef.current = players
+    return () => {
+      players.forEach(({ el }) => {
+        el.pause()
+        el.removeAttribute('src')
+        el.load()
+        el.remove()
+      })
+      pooledPlayersRef.current = []
+    }
+  }, [])
+
+  const visible = useMemo(
+    () =>
+      tweets.filter((t) => {
+        if (!t.videoUrl) return false
+        if (!t.matchedMarket && !t.matchedPerp && !t.matchedPerpCoin) return false
+        if (category !== 'all' && t.category !== category) return false
+        return true
+      }),
+    [tweets, category],
+  )
+
+  const registerVideoHost = useCallback((slotId: string, el: HTMLDivElement | null) => {
+    const hosts = videoHostRefs.current
+    const prev = hosts.get(slotId) || null
+    if (el) {
+      hosts.set(slotId, el)
+      if (prev !== el) setHostVersion((v) => v + 1)
+    } else if (prev) {
+      hosts.delete(slotId)
+      setHostVersion((v) => v + 1)
+    }
+  }, [])
+
+  // Desired rolling 5-slot window:
+  //   activeIndex (playing), +1, +2, +3 (preloading ahead), and -1 (1 behind warm for scroll-up).
+  //   Anything 2+ above (<= activeIndex - 2) is IMMEDIATELY evicted & unloaded to free that slot for +3!
+  const desiredSlots = useMemo(() => {
+    const out: Array<{ slotId: string; slideIndex: number; rawUrl: string }> = []
+    for (let i = activeIndex; i < visible.length && out.length < REEL_PLAYER_POOL_SIZE - 1; i++) {
+      const t = visible[i]
+      if (t?.videoUrl) out.push({ slotId: t.tweetId, slideIndex: i, rawUrl: t.videoUrl })
+    }
+    if (activeIndex > 0) {
+      const prev = visible[activeIndex - 1]
+      if (prev?.videoUrl && out.length < REEL_PLAYER_POOL_SIZE) {
+        out.push({ slotId: prev.tweetId, slideIndex: activeIndex - 1, rawUrl: prev.videoUrl })
+      }
+    }
+    return out
+  }, [activeIndex, visible])
+
+  // Schedule the 5 pooled <video> players across the rolling window
+  useEffect(() => {
+    const players = pooledPlayersRef.current
+    const dock = videoDockRef.current
+    if (!players.length || !dock) return
+
+    const available = [...players]
+    const takePlayer = (match: (p: PooledReelPlayer) => boolean) => {
+      const idx = available.findIndex(match)
+      if (idx === -1) return null
+      return available.splice(idx, 1)[0]
+    }
+
+    for (const desired of desiredSlots) {
+      // Reuse existing player already holding this video (preserves its preloaded buffer!)
+      // Or recycle a freed player (e.g. the one just evicted from activeIndex - 2)
+      const player =
+        takePlayer((p) => p.slotId === desired.slotId) ||
+        takePlayer((p) => p.rawUrl === desired.rawUrl) ||
+        available.shift()
+      if (!player) continue
+
+      const isActive = desired.slideIndex === activeIndex
+      const urlChanged = player.rawUrl !== desired.rawUrl
+      const host = videoHostRefs.current.get(desired.slotId) || dock
+
+      player.slotId = desired.slotId
+      player.rawUrl = desired.rawUrl
+
+      if (urlChanged) {
+        const directUrl = getDirectVideoUrl(desired.rawUrl)
+        player.triedProxy = false
+        player.src = directUrl
+        player.el.pause()
+        player.el.onerror = () => {
+          if (player.triedProxy) return
+          const proxyUrl = getProxyFallbackUrl(desired.rawUrl)
+          if (proxyUrl && player.src !== proxyUrl) {
+            player.triedProxy = true
+            player.src = proxyUrl
+            player.el.src = proxyUrl
+            player.el.load()
+          }
+        }
+        player.el.src = directUrl
+        // Start buffering ahead right now while user is watching above!
+        player.el.load()
+      }
+
+      player.el.defaultMuted = muted
+      player.el.muted = muted
+      player.el.volume = 1
+      player.el.dataset.reelActive = isActive ? 'true' : 'false'
+
+      if (player.el.parentElement !== host) {
+        host.appendChild(player.el)
+      }
+
+      if (isActive) {
+        const start = () => {
+          if (player.el.dataset.reelActive !== 'true') return
+          if (player.el.paused || player.el.ended) {
+            player.el.play().catch(() => {
+              if (!player.el.muted) {
+                player.el.muted = true
+                player.el.play().catch(() => {})
+              }
+            })
+          }
+        }
+        if (player.el.readyState >= 2) {
+          start()
+        } else {
+          player.el.oncanplay = () => {
+            player.el.oncanplay = null
+            start()
+          }
+          player.el.onloadeddata = () => {
+            player.el.onloadeddata = null
+            start()
+          }
+        }
+      } else {
+        player.el.oncanplay = null
+        player.el.onloadeddata = null
+        if (!player.el.paused) player.el.pause()
+        if (player.el.currentTime > 0 && player.el.readyState >= 1) {
+          try { player.el.currentTime = 0 } catch {}
+        }
+      }
+    }
+
+    // Any leftover players (e.g. from activeIndex - 2) are IMMEDIATELY unloaded to free RAM + decoder
+    for (const player of available) {
+      player.slotId = null
+      player.rawUrl = null
+      player.src = null
+      player.triedProxy = false
+      player.el.onerror = null
+      player.el.oncanplay = null
+      player.el.onloadeddata = null
+      player.el.dataset.reelActive = 'false'
+      if (!player.el.paused) player.el.pause()
+      player.el.removeAttribute('src')
+      player.el.load()
+      if (player.el.parentElement !== dock) {
+        dock.appendChild(player.el)
+      }
+    }
+  }, [activeIndex, desiredSlots, muted, hostVersion])
+
+  // Pause/resume active pooled video on tab visibility change
+  useEffect(() => {
+    const onVis = () => {
+      for (const p of pooledPlayersRef.current) {
+        if (document.visibilityState === 'hidden') {
+          if (!p.el.paused) p.el.pause()
+        } else if (p.el.dataset.reelActive === 'true' && p.el.paused) {
+          p.el.play().catch(() => {})
+        }
+      }
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [])
 
   useEffect(() => {
     const root = scrollerRef.current
@@ -1905,16 +2103,17 @@ function MobileReelsView() {
     return () => observer.disconnect()
   }, [visible.length, category, activeIndex])
 
+  // Unlock audio synchronously across ALL 5 pooled players inside the tap gesture for iOS Safari
   function handleToggleMute() {
     const nextMuted = !muted
     setMuted(nextMuted)
-    const activeSlide = slideRefs.current.get(activeIndex)
-    const activeVideo = activeSlide?.querySelector('video')
-    if (activeVideo) {
-      activeVideo.defaultMuted = nextMuted
-      activeVideo.muted = nextMuted
-      activeVideo.volume = 1
-      if (activeVideo.paused) activeVideo.play().catch(() => {})
+    for (const p of pooledPlayersRef.current) {
+      p.el.defaultMuted = nextMuted
+      p.el.muted = nextMuted
+      p.el.volume = 1
+      if (p.el.dataset.reelActive === 'true' && p.el.paused) {
+        p.el.play().catch(() => {})
+      }
     }
   }
 
@@ -2029,8 +2228,14 @@ function MobileReelsView() {
             scrollbarWidth: 'none',
           }}
         >
+          {/* Hidden dock for unused pooled video elements (exact Nexus MonitorClient pattern) */}
+          <div
+            ref={videoDockRef}
+            style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden', opacity: 0, pointerEvents: 'none' }}
+          />
           {visible.map((tweet, idx) => {
-            const inWindow = idx >= activeIndex - 2 && idx <= activeIndex + 3
+            // Rolling window: 1 above (warm) + active + 3 below (preloading); 2+ above immediately unmounted & evicted
+            const inWindow = idx >= activeIndex - 1 && idx <= activeIndex + 3
             if (!inWindow) {
               return (
                 <section
@@ -2060,6 +2265,7 @@ function MobileReelsView() {
                 isActive={idx === activeIndex}
                 shouldPreload={idx > activeIndex && idx <= activeIndex + 3}
                 muted={muted}
+                registerVideoHost={registerVideoHost}
                 registerRef={(el) => {
                   if (el) slideRefs.current.set(idx, el)
                   else slideRefs.current.delete(idx)
