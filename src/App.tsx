@@ -11,7 +11,7 @@ import HomeView from '@/views/HomeView'
 import SearchView from '@/views/SearchView'
 import NotificationsView from '@/views/NotificationsView'
 import ProfileView from '@/views/ProfileView'
-import WalletView from '@/views/WalletView'
+import ReelsView from '@/views/ReelsView'
 import ThreadDetailView from '@/views/ThreadDetailView'
 import MarketView from '@/views/MarketView'
 import PostDetailView from '@/views/PostDetailView'
@@ -104,9 +104,10 @@ export default function App() {
           <Route index element={<Navigate to="/feed" replace />} />
           <Route path="feed" element={<HomeView />} />
           <Route path="search" element={<SearchView />} />
+          <Route path="reels" element={<ReelsView />} />
           <Route path="notifications" element={<NotificationsView />} />
           <Route path="profile" element={<ProfileView />} />
-          <Route path="wallet" element={<WalletView />} />
+          <Route path="wallet" element={<Navigate to="/profile?tab=wallet" replace />} />
           <Route path="thread/:slug" element={<ThreadDetailView />} />
           <Route path="market/:slug" element={<MarketView />} />
           <Route path="post/:no" element={<PostDetailView />} />

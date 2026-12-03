@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { usePrivy } from '@privy-io/react-auth'
 import { LogOut, User } from 'lucide-react'
 import { C } from '@/constants/tokens'
@@ -10,13 +10,28 @@ import { useVoteStore } from '@/stores/useVoteStore'
 import { computeUserTier, formatTierPnl } from '@/lib/tiers'
 import { TierUsername, TierIcon } from '@/components/TierBadge'
 import PostCard from '@/components/PostCard'
+import WalletView from '@/views/WalletView'
 
-type ProfileTab = 'posts' | 'likes'
+type ProfileTab = 'posts' | 'wallet' | 'likes'
 
 export default function ProfileView() {
   const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
   const { logout, authenticated } = usePrivy()
-  const [tab, setTab] = useState<ProfileTab>('posts')
+  const initialTab = params.get('tab')
+  const [tab, setTabState] = useState<ProfileTab>(
+    initialTab === 'wallet' ? 'wallet' : initialTab === 'likes' ? 'likes' : 'posts',
+  )
+
+  useEffect(() => {
+    const t = params.get('tab')
+    if (t === 'wallet' || t === 'likes' || t === 'posts') setTabState(t)
+  }, [params])
+
+  function setTab(next: ProfileTab) {
+    setTabState(next)
+    setParams(next === 'posts' ? {} : { tab: next }, { replace: true })
+  }
 
   const username = useAuthStore((s) => s.username)
   const profile = useAuthStore((s) => s.profile)
@@ -24,6 +39,7 @@ export default function ProfileView() {
   const posts = useFeedStore((s) => s.posts)
   const positions = usePositionStore((s) => s.positions)
   const predPositions = usePositionStore((s) => s.predPositions)
+  const walletUsd = usePositionStore((s) => s.walletUsd)
   const netPnl = usePositionStore((s) => s.totalPnlUsd)
   const resolvedCount = usePositionStore((s) => s.resolvedCount)
   const getLikesByUser = useVoteStore((s) => s.getLikesByUser)
@@ -89,6 +105,18 @@ export default function ProfileView() {
               : <User size={28} color={C.secondary} />
             }
           </div>
+          {walletUsd != null && (
+            <button
+              onClick={() => setTab('wallet')}
+              style={{
+                background: '#15151A', border: '1px solid #2A2A34', borderRadius: 999,
+                padding: '6px 12px', color: '#fff', fontSize: 13, fontWeight: 600,
+                fontFamily: "'Geist', system-ui, sans-serif", cursor: 'pointer',
+              }}
+            >
+              ${walletUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </button>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
@@ -110,7 +138,9 @@ export default function ProfileView() {
             <div style={{ fontSize: 11.5, color: C.secondary }}>On-Chain PnL</div>
           </div>
           <div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>{resolvedCount + positions.length + predPositions.filter((p) => p.contracts > 0 && !p.claimed && !p.claimable).length}</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>
+              {resolvedCount + positions.length + predPositions.filter((p) => p.contracts > 0 && !p.claimed && !p.claimable).length}
+            </div>
             <div style={{ fontSize: 11.5, color: C.secondary }}>Trades</div>
           </div>
           <div>
@@ -120,9 +150,9 @@ export default function ProfileView() {
         </div>
       </div>
 
-      {/* Posts | Likes tabs */}
+      {/* Posts | Wallet | Likes tabs */}
       <div style={{ display: 'flex', borderTop: `1px solid ${C.divider}`, borderBottom: `1px solid ${C.divider}` }}>
-        {(['posts', 'likes'] as ProfileTab[]).map((t) => (
+        {(['posts', 'wallet', 'likes'] as ProfileTab[]).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -140,7 +170,9 @@ export default function ProfileView() {
         ))}
       </div>
 
-      {tab === 'posts' ? (
+      {tab === 'wallet' ? (
+        <WalletView embedded />
+      ) : tab === 'posts' ? (
         myPosts.length === 0 ? (
           <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>No calls posted yet.</div>
         ) : (

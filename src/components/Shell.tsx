@@ -1,5 +1,5 @@
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Home, Search, Bell, User, Wallet } from 'lucide-react'
+import { Home, Search, Bell, User, Clapperboard } from 'lucide-react'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useComposerStore } from '@/stores/useComposerStore'
 import PostComposer from './PostComposer'
@@ -8,11 +8,11 @@ import TradeSheet from './TradeSheet'
 import PredictSheet from './PredictSheet'
 
 const TABS = [
-  { path: '/feed',          icon: Home,   label: 'Feed' },
-  { path: '/search',        icon: Search, label: 'Search' },
-  { path: '/notifications', icon: Bell,   label: 'Notifications' },
-  { path: '/profile',       icon: User,   label: 'Profile' },
-  { path: '/wallet',        icon: Wallet, label: 'Wallet' },
+  { path: '/feed',          icon: Home,         label: 'Feed' },
+  { path: '/search',        icon: Search,       label: 'Search' },
+  { path: '/reels',         icon: Clapperboard, label: 'Reels' },
+  { path: '/notifications', icon: Bell,         label: 'Notifications' },
+  { path: '/profile',       icon: User,         label: 'Profile' },
 ]
 
 export default function Shell() {
@@ -34,9 +34,14 @@ function MobileShell() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
 
+  const isReels = pathname === '/reels' || pathname.startsWith('/reels/')
+
   return (
     <div className="app-shell" style={{ position: 'relative' }}>
-      <div className="scroll-view" style={{ paddingBottom: 90 }}>
+      <div
+        className="scroll-view"
+        style={isReels ? { paddingBottom: 0, overflow: 'hidden' } : { paddingBottom: 90 }}
+      >
         <Outlet />
       </div>
       <nav style={{

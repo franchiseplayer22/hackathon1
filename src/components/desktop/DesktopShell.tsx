@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Home, Search, Bell, User, Wallet, Plus, ChevronUp, ChevronDown, MessageCircle,
+  Home, Search, Bell, User, Clapperboard, Plus, ChevronUp, ChevronDown, MessageCircle,
 } from 'lucide-react'
 import { CURATED_BOARDS } from '@/constants/boards'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -14,11 +14,11 @@ import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
 import { fetchMarketStats, type JupCoin, type JupMarketStats } from '@/lib/jupPerps'
 
 const NAV = [
-  { path: '/feed',          icon: Home,   label: 'Feed' },
-  { path: '/search',        icon: Search, label: 'Search' },
-  { path: '/notifications', icon: Bell,   label: 'Notifications' },
-  { path: '/profile',       icon: User,   label: 'Profile' },
-  { path: '/wallet',        icon: Wallet, label: 'Wallet' },
+  { path: '/feed',          icon: Home,         label: 'Feed' },
+  { path: '/search',        icon: Search,       label: 'Search' },
+  { path: '/reels',         icon: Clapperboard, label: 'Reels' },
+  { path: '/notifications', icon: Bell,         label: 'Notifications' },
+  { path: '/profile',       icon: User,         label: 'Profile' },
 ]
 
 const PERP_MARKETS: JupCoin[] = ['SOL', 'BTC', 'ETH']
@@ -109,8 +109,8 @@ export default function DesktopShell() {
             <Bell size={21} />
           </button>
           <button
-            onClick={() => navigate('/wallet')}
-            title="Open Jupiter perps exposure"
+            onClick={() => navigate('/profile?tab=wallet')}
+            title="Open Jupiter exposure & wallet"
             style={{
               height: 32, padding: '0 12px', marginLeft: 4, borderRadius: 999, cursor: 'pointer',
               background: '#15151A', border: '1px solid #26262E', color: '#EDEDF0',
@@ -175,9 +175,9 @@ export default function DesktopShell() {
         </aside>
 
         {/* ── Main + right rail ── */}
-        <main className="desk-main">
-          <div className="desk-columns">
-            <div className="desk-feed">
+        <main className="desk-main" style={pathname === '/reels' ? { overflow: 'hidden' } : undefined}>
+          <div className="desk-columns" style={pathname === '/reels' ? { padding: 0, height: '100%' } : undefined}>
+            <div className="desk-feed" style={pathname === '/reels' ? { maxWidth: '100%', height: '100%' } : undefined}>
               <Outlet />
             </div>
             {showRail && <RightRail />}

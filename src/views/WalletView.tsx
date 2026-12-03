@@ -40,7 +40,7 @@ function fmtPnl(val: number): string {
   return `${sign}$${abs.toFixed(2)}`
 }
 
-export default function WalletView() {
+export default function WalletView({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate()
   const { authenticated } = usePrivy()
   const solWallet = useActiveSolanaWallet()
@@ -177,20 +177,22 @@ export default function WalletView() {
   }
 
   return (
-    <div style={{ minHeight: '100%', backgroundColor: C.screen }}>
-      {/* Header */}
-      <div style={{ position: 'sticky', top: 0, zIndex: 10, backgroundColor: C.header, paddingTop: 'var(--safe-top)', borderBottom: `1px solid ${C.divider}` }}>
-        <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ fontSize: 17, fontWeight: 700, color: '#fff' }}>Wallet</span>
-          <button
-            onClick={() => addr && refresh(addr)}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex', alignItems: 'center' }}
-            title="Refresh Solana positions"
-          >
-            <RefreshCw size={16} color={C.secondary} className={loading ? 'spin' : undefined} />
-          </button>
+    <div style={{ minHeight: embedded ? undefined : '100%', backgroundColor: C.screen }}>
+      {/* Header (omitted when embedded inside ProfileView) */}
+      {!embedded && (
+        <div style={{ position: 'sticky', top: 0, zIndex: 10, backgroundColor: C.header, paddingTop: 'var(--safe-top)', borderBottom: `1px solid ${C.divider}` }}>
+          <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 17, fontWeight: 700, color: '#fff' }}>Wallet</span>
+            <button
+              onClick={() => addr && refresh(addr)}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex', alignItems: 'center' }}
+              title="Refresh Solana positions"
+            >
+              <RefreshCw size={16} color={C.secondary} className={loading ? 'spin' : undefined} />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Balance card */}
       <div style={{ margin: 16, backgroundColor: '#141416', borderRadius: 16, border: `1px solid ${C.divider}`, padding: '18px 18px 14px' }}>
