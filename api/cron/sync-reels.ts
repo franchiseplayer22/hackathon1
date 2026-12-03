@@ -114,6 +114,50 @@ interface LiveJupMarket {
   question: string
   category: string
   yesPct: number
+  wordSet: Set<string>
+}
+
+const MATCH_STOPWORDS = new Set([
+  'the', 'and', 'for', 'that', 'this', 'with', 'from', 'are', 'was', 'were', 'will', 'have', 'has', 'had',
+  'not', 'but', 'you', 'your', 'they', 'their', 'about', 'into', 'over', 'after', 'before', 'just', 'breaking',
+  'news', 'update', 'says', 'said', 'report', 'reports', 'according', 'more', 'than', 'been', 'being', 'would',
+  'could', 'should', 'what', 'when', 'where', 'who', 'why', 'how', 'all', 'any', 'out', 'new', 'now', 'today',
+  'year', 'years', 'month', 'week', 'day', 'time', 'first', 'last', 'next', 'under', 'most', 'very', 'also',
+  'here', 'there', 'only', 'still', 'back', 'even', 'much', 'many', 'make', 'made', 'take', 'get', 'got', 'via',
+  'per', 'yes', 'no', 'can', 'does', 'did', 'its', 'his', 'her', 'our', 'which', 'while', 'during', 'between',
+])
+
+const MATCH_AMBIGUOUS = new Set([
+  'academy', 'city', 'state', 'united', 'national', 'world', 'open', 'gold', 'cup', 'league', 'series',
+  'game', 'match', 'winner', 'champion', 'final', 'round', 'season', 'team', 'club', 'prize', 'host',
+  'chicago', 'boston', 'miami', 'dallas', 'houston', 'denver', 'seattle', 'atlanta', 'detroit', 'phoenix',
+  'angeles', 'francisco', 'washington', 'california', 'texas', 'florida', 'york', 'american', 'america',
+  'white', 'green', 'black', 'red', 'blue', 'king', 'young', 'hill', 'long', 'wood', 'smith', 'james', 'john',
+  '2025', '2026', '2027', '2028', 'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
+  'september', 'october', 'november', 'december', 'high', 'low', 'price', 'market', 'hit', 'reach', 'before',
+])
+
+const MATCH_ALIASES: Record<string, string[]> = {
+  btc: ['bitcoin'], bitcoin: ['btc'], eth: ['ethereum'], ethereum: ['eth'], sol: ['solana'], solana: ['sol'],
+  fomc: ['fed', 'rate', 'powell'], fed: ['fomc', 'powell', 'federal'], cpi: ['inflation'],
+  oil: ['crude', 'wti'], crude: ['oil', 'wti'], wti: ['oil', 'crude'],
+  gta: ['gta6', 'grand', 'theft', 'auto', 'rockstar'], gta6: ['gta', 'grand', 'theft', 'auto', 'rockstar'],
+  nvda: ['nvidia'], tsla: ['tesla'], elon: ['musk'], musk: ['elon'],
+  lebanon: ['beirut', 'hezbollah', 'israel'], beirut: ['lebanon', 'hezbollah', 'israel'], gaza: ['israel', 'hamas', 'ceasefire'],
+}
+
+const SPORTS_CATS = new Set(['sports', 'esports'])
+
+function extractMatchWords(text: string): Set<string> {
+  const cleaned = text.replace(/https?:\/\/\S+/gi, ' ').replace(/[^a-zA-Z0-9\s]/g, ' ').toLowerCase()
+  const out = new Set<string>()
+  for (const w of cleaned.split(/\s+/)) {
+    if (w.length < 3 || MATCH_STOPWORDS.has(w)) continue
+    out.add(w)
+    const exp = MATCH_ALIASES[w]
+    if (exp) for (const e of exp) out.add(e)
+  }
+  return out
 }
 
 interface RawGrokTweet {
@@ -173,14 +217,14 @@ async function fetchLiveJupMarkets(): Promise<LiveJupMarket[]> {
   if (apiKey) headers['x-api-key'] = apiKey
 
   const queries = [
-    '/events?includeMarkets=true&filter=trending&start=0&end=30',
-    '/events?includeMarkets=true&filter=live&start=0&end=20',
-    '/events?includeMarkets=true&category=politics&start=0&end=20',
-    '/events?includeMarkets=true&category=crypto&start=0&end=20',
-    '/events?includeMarkets=true&category=economics&start=0&end=15',
-    '/events?includeMarkets=true&category=sports&start=0&end=15',
-    '/events?includeMarkets=true&category=culture&start=0&end=12',
-    '/events?includeMarkets=true&category=tech&start=0&end=12',
+    '/events?includeMarkets=true&filter=trending&start=0&end=45',
+    '/events?includeMarkets=true&filter=live&start=0&end=30',
+    '/events?includeMarkets=true&category=politics&start=0&end=40',
+    '/events?includeMarkets=true&category=crypto&start=0&end=40',
+    '/events?includeMarkets=true&category=economics&start=0&end=35',
+    '/events?includeMarkets=true&category=sports&start=0&end=35',
+    '/events?includeMarkets=true&category=culture&start=0&end=35',
+    '/events?includeMarkets=true&category=tech&start=0&end=35',
   ]
 
   const settled = await Promise.allSettled(
@@ -193,30 +237,32 @@ async function fetchLiveJupMarkets(): Promise<LiveJupMarket[]> {
   for (const res of settled) {
     if (res.status !== 'fulfilled' || !res.value?.data) continue
     for (const ev of res.value.data) {
-      const evTitle = String(ev?.metadata?.title ?? '')
+      const evTitle = String(ev?.metadata?.title ?? '').trim()
       const cat = String(ev?.category ?? 'crypto').toLowerCase()
       const markets: any[] = Array.isArray(ev?.markets) ? ev.markets : []
-      // Cap 3 submarkets per event so a single multi-outcome event never crowds out other categories
       let addedFromEvent = 0
       for (const m of markets) {
         if (m?.status !== 'open' || !m?.marketId) continue
         const id = String(m.marketId)
         if (seen.has(id)) continue
-        seen.add(id)
         const buyYes = Number(m?.pricing?.buyYesPriceUsd ?? 500_000) / 1_000_000
-        const mTitle = String(m.title ?? '')
+        const yesPct = Math.round(Math.max(1, Math.min(99, buyYes * 100)))
+        if (markets.length > 1 && yesPct < 5) continue
+        seen.add(id)
+        const mTitle = String(m.title ?? '').trim()
         const question =
           markets.length > 1 && mTitle && mTitle !== evTitle ? `${evTitle} — ${mTitle}` : evTitle || mTitle
         if (!question) continue
         out.push({
           marketId: id,
-          question: question.slice(0, 120),
+          question: question.slice(0, 140),
           category: cat,
-          yesPct: Math.round(Math.max(1, Math.min(99, buyYes * 100))),
+          yesPct,
+          wordSet: extractMatchWords(`${evTitle} ${mTitle}`),
         })
         addedFromEvent++
-        if (out.length >= 110) return out
-        if (addedFromEvent >= 3) break
+        if (out.length >= 450) return out
+        if (addedFromEvent >= 4) break
       }
     }
   }
@@ -365,7 +411,30 @@ function detectPerpCoin(text: string): 'SOL' | 'ETH' | 'BTC' | null {
   return null
 }
 
-// Strict Nexus-style Grok semantic matcher in one batched chat call
+// Nexus 2-stage grounded matcher: Stage 1 per-tweet keyword pre-filter -> Stage 2 per-tweet numbered LLM judge
+function preFilterMarkets(body: string, tweetCat: string, markets: LiveJupMarket[]): LiveJupMarket[] {
+  const words = extractMatchWords(body)
+  if (words.size === 0) return []
+  const scored: Array<{ market: LiveJupMarket; score: number }> = []
+  for (const m of markets) {
+    if (SPORTS_CATS.has(m.category) && tweetCat !== 'sports') continue
+    if (tweetCat === 'sports' && !SPORTS_CATS.has(m.category)) continue
+    let total = 0
+    let specific = 0
+    for (const w of words) {
+      if (m.wordSet.has(w)) {
+        total++
+        if (!MATCH_AMBIGUOUS.has(w)) specific++
+      }
+    }
+    if (specific === 0 && total < 3) continue
+    if (total < 1) continue
+    scored.push({ market: m, score: specific * 3 + total })
+  }
+  scored.sort((a, b) => b.score - a.score)
+  return scored.slice(0, 8).map((s) => s.market)
+}
+
 async function matchVideosToJupMarkets(
   apiKey: string,
   model: string,
@@ -375,76 +444,72 @@ async function matchVideosToJupMarkets(
   const out = new Map<string, { marketId: string | null; perpCoin: 'SOL' | 'ETH' | 'BTC' | null; reason: string | null }>()
   if (videos.length === 0 || markets.length === 0) return out
 
-  const validById = new Map(markets.map((m) => [m.marketId, m]))
-  const marketLines = markets.slice(0, 100).map((m) => `${m.marketId} | [${m.category}] ${m.question} (${m.yesPct}% Yes)`).join('\n')
-  const tweetLines = videos.map((v) => `${v.tweet_id} | [${v.category}] ${v.body.replace(/\s+/g, ' ').slice(0, 260)}`).join('\n')
-
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim()
   const useOpenAI = Boolean(openaiKey && process.env.PREFER_OPENAI !== 'false')
   const chatUrl = useOpenAI ? 'https://api.openai.com/v1/chat/completions' : XAI_CHAT_URL
   const chatKey = useOpenAI ? openaiKey : apiKey
   const chatModel = useOpenAI ? (process.env.OPENAI_MODEL || 'gpt-4o-mini').trim() : model
 
-  const prompt = [
-    'You are an ultra-strict financial prediction market & perps matcher.',
-    'Match a video tweet to a Jupiter marketId ONLY if watching the clip gives a trader directly actionable info that moves that exact market.',
-    'STRICT REJECTION RULES (return marketId: null whenever in doubt):',
-    '- NEVER match based on a single shared word (e.g. "Academy", "City", "United", "Open", "Gold", "Chicago").',
-    '- NEVER match war/geopolitics/politics/crypto/tech/news tweets to sports or esports markets (or vice versa).',
-    '- Set perpCoin to "SOL", "ETH", or "BTC" ONLY if the video directly discusses or moves that crypto asset (otherwise null).',
-    '',
-    'LIVE JUPITER MARKETS:',
-    marketLines,
-    '',
-    'VIDEO TWEETS:',
-    tweetLines,
-    '',
-    'Return STRICT JSON array only: [{"tweet_id":"...","marketId":"...|null","perpCoin":"SOL|ETH|BTC|null","reason":"5-word angle or null"}]',
-  ].join('\n')
+  const CONCURRENCY = 8
+  for (let i = 0; i < videos.length; i += CONCURRENCY) {
+    const slice = videos.slice(i, i + CONCURRENCY)
+    await Promise.all(
+      slice.map(async (v) => {
+        const perpCoin = detectPerpCoin(v.body)
+        const candidates = preFilterMarkets(v.body, v.category, markets)
+        if (candidates.length === 0) {
+          out.set(v.tweet_id, { marketId: null, perpCoin, reason: null })
+          return
+        }
+        const list = candidates
+          .map((c, idx) => `${idx + 1}. [${c.category}] ${c.question} (${c.yesPct}% Yes)`)
+          .join('\n')
+        const prompt = [
+          'You are a strict relevance judge matching a video tweet to a prediction market.',
+          `Pick a number (1-${candidates.length}) ONLY if the video tweet is DIRECTLY about that exact event/person/asset/game and would actually affect a trader betting on it.`,
+          'If none are a clear, direct match, return {"choice":0,"reason":null}. NEVER force a match on a shared word.',
+          '',
+          `TWEET: "${v.body.replace(/\s+/g, ' ').slice(0, 320)}"`,
+          '',
+          'CANDIDATE MARKETS:',
+          list,
+          '',
+          `Return STRICT JSON only: {"choice": 0-${candidates.length}, "reason": "5-word direct connection or null"}`,
+        ].join('\n')
 
-  try {
-    const res = await fetch(chatUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${chatKey}`,
-      },
-      body: JSON.stringify({
-        model: chatModel,
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0,
-        max_tokens: 1600,
+        try {
+          const res = await fetch(chatUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chatKey}` },
+            body: JSON.stringify({
+              model: chatModel,
+              messages: [{ role: 'user', content: prompt }],
+              temperature: 0,
+              max_tokens: 120,
+            }),
+          })
+          if (!res.ok) {
+            out.set(v.tweet_id, { marketId: null, perpCoin, reason: null })
+            return
+          }
+          const json: any = await res.json()
+          const content = String(json?.choices?.[0]?.message?.content ?? '')
+          const m = content.match(/\{[\s\S]*\}/)
+          const parsed = m ? JSON.parse(m[0]) : null
+          const choice = Number(parsed?.choice ?? 0)
+          if (Number.isInteger(choice) && choice >= 1 && choice <= candidates.length) {
+            const chosen = candidates[choice - 1]
+            const reason = parsed?.reason ? String(parsed.reason).slice(0, 120) : null
+            out.set(v.tweet_id, { marketId: chosen.marketId, perpCoin, reason })
+          } else {
+            out.set(v.tweet_id, { marketId: null, perpCoin, reason: null })
+          }
+        } catch {
+          out.set(v.tweet_id, { marketId: null, perpCoin, reason: null })
+        }
       }),
-    })
-    if (!res.ok) return out
-    const json: any = await res.json()
-    const content = String(json?.choices?.[0]?.message?.content ?? '')
-    const start = content.indexOf('[')
-    const end = content.lastIndexOf(']')
-    if (start === -1 || end <= start) return out
-    const parsed = JSON.parse(content.slice(start, end + 1))
-    if (!Array.isArray(parsed)) return out
-
-    const videoCatMap = new Map(videos.map((v) => [v.tweet_id, v.category]))
-    for (const item of parsed) {
-      const id = String(item?.tweet_id ?? '')
-      if (!id) continue
-      const rawMid = item?.marketId ? String(item.marketId) : null
-      const mkt = rawMid ? validById.get(rawMid) : null
-      const vCat = videoCatMap.get(id) ?? 'crypto'
-      const mCat = mkt?.category ?? ''
-      const crossSportsBad =
-        ((mCat === 'sports' || mCat === 'esports') && vCat !== 'sports') ||
-        (vCat === 'sports' && mCat !== 'sports' && mCat !== 'esports')
-      const marketId = mkt && !crossSportsBad ? mkt.marketId : null
-      const perpCoin =
-        item?.perpCoin === 'SOL' || item?.perpCoin === 'ETH' || item?.perpCoin === 'BTC'
-          ? item.perpCoin
-          : null
-      const reason = marketId && item?.reason ? String(item.reason).slice(0, 120) : null
-      out.set(id, { marketId, perpCoin, reason })
-    }
-  } catch {}
+    )
+  }
   return out
 }
 
