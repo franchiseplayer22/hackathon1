@@ -16,8 +16,8 @@ import { fetchMarketStats, type JupCoin, type JupMarketStats } from '@/lib/jupPe
 const NAV = [
   { path: '/feed',          icon: Home,         label: 'Feed' },
   { path: '/search',        icon: Search,       label: 'Search' },
-  { path: '/reels',         icon: Clapperboard, label: 'Reels' },
   { path: '/notifications', icon: Bell,         label: 'Notifications' },
+  { path: '/reels',         icon: Clapperboard, label: 'Reels' },
   { path: '/profile',       icon: User,         label: 'Profile' },
 ]
 
