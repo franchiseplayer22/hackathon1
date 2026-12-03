@@ -1,0 +1,286 @@
+import type { MarketRef } from '@/constants/models'
+import type { JupCoin } from '@/lib/jupPerps'
+import {
+  fetchEvents,
+  searchEvents,
+  toMarketRef,
+  eventToMarketRef,
+  fetchMarketRef,
+  type PredEvent,
+  type PredCategory,
+} from '@/lib/jupPredict'
+
+export interface MatchedMarkets {
+  market: MarketRef | null
+  perpCoin: JupCoin | null
+  score: number
+}
+
+const STOPWORDS = new Set([
+  'the', 'and', 'for', 'that', 'this', 'with', 'from', 'are', 'was', 'were',
+  'will', 'have', 'has', 'had', 'not', 'but', 'you', 'your', 'they', 'their',
+  'about', 'into', 'over', 'after', 'before', 'just', 'breaking', 'justin',
+  'news', 'update', 'says', 'said', 'report', 'reports', 'according', 'more',
+  'than', 'been', 'being', 'would', 'could', 'should', 'what', 'when', 'where',
+  'who', 'why', 'how', 'all', 'any', 'out', 'new', 'now', 'today', 'year',
+  'years', 'month', 'week', 'day', 'time', 'first', 'last', 'next', 'over',
+  'under', 'most', 'very', 'also', 'here', 'there', 'only', 'still', 'back',
+  'even', 'much', 'many', 'make', 'made', 'take', 'get', 'got', 'via', 'per',
+])
+
+// High-signal entity / alias expansions so tweets like "$BTC ETF" or "FOMC" match Jupiter event titles cleanly
+const ALIAS_MAP: Record<string, string[]> = {
+  btc: ['bitcoin', 'btc'],
+  bitcoin: ['bitcoin', 'btc'],
+  eth: ['ethereum', 'eth'],
+  ethereum: ['ethereum', 'eth'],
+  sol: ['solana', 'sol'],
+  solana: ['solana', 'sol'],
+  jup: ['solana', 'jupiter'],
+  fed: ['fed', 'federal', 'reserve', 'rate', 'cut', 'fomc', 'powell'],
+  fomc: ['fed', 'rate', 'cut', 'interest', 'powell'],
+  powell: ['fed', 'powell', 'rate', 'cut'],
+  cpi: ['inflation', 'cpi', 'fed', 'rate'],
+  inflation: ['inflation', 'cpi', 'fed'],
+  recession: ['recession', 'gdp', 'economy'],
+  tariff: ['tariff', 'tariffs', 'trump', 'china', 'trade'],
+  tariffs: ['tariff', 'tariffs', 'trump', 'china'],
+  trump: ['trump', 'president', 'white', 'house', 'republican'],
+  nvda: ['nvidia', 'ai', 'stock'],
+  nvidia: ['nvidia', 'ai'],
+  openai: ['openai', 'gpt', 'ai', 'chatgpt'],
+  anthropic: ['anthropic', 'claude', 'ai'],
+  claude: ['anthropic', 'claude', 'ai'],
+  elon: ['musk', 'elon', 'tesla', 'spacex'],
+  musk: ['musk', 'elon', 'tesla', 'spacex'],
+  tsla: ['tesla', 'musk'],
+  chiefs: ['chiefs', 'nfl', 'super', 'bowl', 'mahomes'],
+  lakers: ['lakers', 'nba', 'lebron'],
+  celtics: ['celtics', 'nba'],
+  okc: ['thunder', 'okc', 'nba'],
+  arsenal: ['arsenal', 'premier', 'league'],
+  liverpool: ['liverpool', 'premier', 'league'],
+  iran: ['iran', 'israel', 'ceasefire', 'middle', 'east'],
+  israel: ['israel', 'iran', 'gaza', 'ceasefire'],
+  ukraine: ['ukraine', 'russia', 'ceasefire'],
+  russia: ['russia', 'ukraine', 'putin'],
+}
+
+const HIGH_WEIGHT_ENTITIES = new Set([
+  'bitcoin', 'btc', 'ethereum', 'eth', 'solana', 'sol', 'trump', 'biden',
+  'powell', 'fed', 'fomc', 'cpi', 'inflation', 'recession', 'tariff', 'tariffs',
+  'openai', 'anthropic', 'claude', 'nvidia', 'tesla', 'spacex', 'apple', 'meta',
+  'iran', 'israel', 'ukraine', 'russia', 'china', 'ceasefire', 'senate', 'election',
+  'chiefs', 'mahomes', 'lakers', 'celtics', 'thunder', 'nba', 'nfl', 'ufc',
+  'superbowl', 'bowl', 'arsenal', 'liverpool', 'etf', 'sec', 'rate', 'cut',
+])
+
+function tokenize(text: string): string[] {
+  const cleaned = text
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/[^a-zA-Z0-9$\s-]/g, ' ')
+    .toLowerCase()
+  const raw = cleaned.split(/\s+/).filter(Boolean)
+  const out: string[] = []
+  for (const w of raw) {
+    const t = w.replace(/^\$/, '').replace(/^-+|-+$/g, '')
+    if (t.length < 2 || STOPWORDS.has(t)) continue
+    out.push(t)
+    const aliases = ALIAS_MAP[t]
+    if (aliases) {
+      for (const a of aliases) {
+        if (a !== t) out.push(a)
+      }
+    }
+  }
+  return Array.from(new Set(out))
+}
+
+/** Detect if a tweet directly maps to one of Jupiter Perps' 3 live markets (SOL, ETH, BTC). */
+export function detectPerpCoin(text: string): JupCoin | null {
+  const s = text.toLowerCase()
+  if (/(\$sol\b|\bsolana\b|\bsol-perp\b|\bjupiter\b|\bjlp\b|\bphantom\b|\bbonk\b)/.test(s)) return 'SOL'
+  if (/(\$btc\b|\bbitcoin\b|\bbtc-perp\b|\bibit\b|\bsatoshi\b|\bmicrostrategy\b|\bstrategy\b.*btc)/.test(s)) return 'BTC'
+  if (/(\$eth\b|\bethereum\b|\beth-perp\b|\bvitalik\b|\bether\b)/.test(s)) return 'ETH'
+  return null
+}
+
+// ── Cached Jupiter Prediction Events Pool (5-minute TTL) ────────────────────
+
+let poolCache: { at: number; events: PredEvent[] } | null = null
+let poolInFlight: Promise<PredEvent[]> | null = null
+const POOL_TTL_MS = 5 * 60 * 1000
+
+export async function getJupPredictionPool(force = false): Promise<PredEvent[]> {
+  if (!force && poolCache && Date.now() - poolCache.at < POOL_TTL_MS && poolCache.events.length > 0) {
+    return poolCache.events
+  }
+  if (poolInFlight) return poolInFlight
+
+  poolInFlight = (async () => {
+    const categories: PredCategory[] = ['crypto', 'politics', 'economics', 'sports', 'tech']
+    const results = await Promise.allSettled([
+      fetchEvents({ filter: 'trending', start: 0, end: 30 }),
+      fetchEvents({ filter: 'live', start: 0, end: 20 }),
+      ...categories.map((category) => fetchEvents({ category, start: 0, end: 15 })),
+    ])
+    const byId = new Map<string, PredEvent>()
+    for (const r of results) {
+      if (r.status !== 'fulfilled') continue
+      for (const ev of r.value) {
+        const hasOpen = ev.markets.some((m) => m.status === 'open')
+        if (!hasOpen) continue
+        if (!byId.has(ev.eventId)) byId.set(ev.eventId, ev)
+      }
+    }
+    const events = Array.from(byId.values())
+    poolCache = { at: Date.now(), events }
+    poolInFlight = null
+    return events
+  })()
+
+  return poolInFlight
+}
+
+function scoreEvent(tweetTokens: string[], tweetCategory: string, ev: PredEvent): { score: number; market: MarketRef | null } {
+  const openMarkets = ev.markets.filter((m) => m.status === 'open')
+  if (openMarkets.length === 0) return { score: 0, market: null }
+
+  const titleTokens = new Set(tokenize(`${ev.title} ${ev.subtitle} ${ev.category}`))
+  let baseScore = 0
+  let matchedEntities = 0
+
+  for (const tok of tweetTokens) {
+    if (titleTokens.has(tok)) {
+      const weight = HIGH_WEIGHT_ENTITIES.has(tok) ? 3.2 : 1.4
+      baseScore += weight
+      if (HIGH_WEIGHT_ENTITIES.has(tok)) matchedEntities++
+    }
+  }
+
+  // Score individual submarkets too so multi-outcome events pick the exact right contract
+  let bestSub = openMarkets[0]
+  let bestSubScore = -1
+  for (const m of openMarkets) {
+    const mTokens = new Set(tokenize(m.title))
+    let s = 0
+    for (const tok of tweetTokens) {
+      if (mTokens.has(tok)) s += HIGH_WEIGHT_ENTITIES.has(tok) ? 3.5 : 1.5
+    }
+    if (s > bestSubScore) {
+      bestSubScore = s
+      bestSub = m
+    }
+  }
+
+  let total = baseScore + Math.max(0, bestSubScore)
+  if (total <= 0) return { score: 0, market: null }
+
+  // Category alignment bonus
+  const evCat = ev.category.toLowerCase()
+  if (
+    (tweetCategory === 'macro' && evCat === 'economics') ||
+    tweetCategory === evCat
+  ) {
+    total += 1.2
+  }
+
+  // Slight volume tie-breaker so liquid, active Jupiter markets beat obscure ones
+  if (ev.volumeUsd > 100_000) total += 0.4
+  if (ev.volumeUsd > 1_000_000) total += 0.4
+  if (matchedEntities >= 2) total += 1.5
+
+  const market =
+    openMarkets.length === 1 || bestSubScore >= 1.5
+      ? toMarketRef(bestSub, ev)
+      : eventToMarketRef(ev)
+
+  return { score: Math.round(total * 10) / 10, market }
+}
+
+/** Extracts a concise 2-4 word search query from a tweet for live Jupiter API search fallback. */
+function buildSearchQuery(text: string): string {
+  const toks = tokenize(text)
+  const entities = toks.filter((t) => HIGH_WEIGHT_ENTITIES.has(t))
+  if (entities.length > 0) return entities.slice(0, 3).join(' ')
+  return toks.slice(0, 3).join(' ')
+}
+
+/**
+ * Matches a single tweet to the best live Jupiter Prediction market + optional Jupiter Perp coin.
+ * If `cachedMarketId` is provided from Supabase cache, hydrates it directly first.
+ */
+export async function matchTweetToJupiter(opts: {
+  body: string
+  category: string
+  cachedMarketId?: string | null
+  cachedPerpCoin?: string | null
+  pool?: PredEvent[]
+  allowRemoteSearch?: boolean
+}): Promise<MatchedMarkets> {
+  const perpCoin =
+    opts.cachedPerpCoin === 'SOL' || opts.cachedPerpCoin === 'ETH' || opts.cachedPerpCoin === 'BTC'
+      ? opts.cachedPerpCoin
+      : detectPerpCoin(opts.body)
+
+  // 1) If Supabase already cached an explicit Jupiter marketId for this tweet, hydrate live odds directly
+  if (opts.cachedMarketId) {
+    try {
+      const ref = await fetchMarketRef(opts.cachedMarketId)
+      if (ref) return { market: ref, perpCoin, score: 10 }
+    } catch {
+      // Fall through to live matching if cached market closed/missing
+    }
+  }
+
+  const tokens = tokenize(opts.body)
+  if (tokens.length === 0) return { market: null, perpCoin, score: 0 }
+
+  // 2) Score against cached live Jupiter Prediction pool
+  const pool = opts.pool ?? (await getJupPredictionPool().catch(() => []))
+  let bestScore = 0
+  let bestMarket: MarketRef | null = null
+
+  for (const ev of pool) {
+    const res = scoreEvent(tokens, opts.category, ev)
+    if (res.market && res.score > bestScore) {
+      bestScore = res.score
+      bestMarket = res.market
+    }
+  }
+
+  // 3) If weak local match and remote search allowed (e.g. newly imported tweet), query Jupiter search directly
+  if (bestScore < 3.5 && opts.allowRemoteSearch) {
+    const q = buildSearchQuery(opts.body)
+    if (q.length >= 2) {
+      try {
+        const searched = await searchEvents(q, 8)
+        for (const ev of searched) {
+          const res = scoreEvent(tokens, opts.category, ev)
+          if (res.market && res.score > bestScore) {
+            bestScore = res.score
+            bestMarket = res.market
+          }
+        }
+        // If Jupiter search itself returned a strong open event even with synonym wording, use top open event
+        if (!bestMarket && searched.length > 0) {
+          for (const ev of searched) {
+            const ref = eventToMarketRef(ev)
+            if (ref) {
+              bestMarket = ref
+              bestScore = 2.5
+              break
+            }
+          }
+        }
+      } catch {}
+    }
+  }
+
+  // Require minimum confidence threshold so random tweets don't get nonsensical matches
+  if (bestScore < 2.2) {
+    return { market: null, perpCoin, score: 0 }
+  }
+
+  return { market: bestMarket, perpCoin, score: bestScore }
+}

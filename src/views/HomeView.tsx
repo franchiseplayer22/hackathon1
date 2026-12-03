@@ -4,6 +4,7 @@ import { ChevronDown, Plus, Hash } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { CURATED_BOARDS } from '@/constants/boards'
 import PostCard from '@/components/PostCard'
+import TwitterFeedPanel from '@/components/TwitterFeedPanel'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { useVoteStore } from '@/stores/useVoteStore'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -14,7 +15,7 @@ import { useIsDesktop, useIsCompactSidebar } from '@/lib/useIsDesktop'
 import { useComposerStore } from '@/stores/useComposerStore'
 
 type Channel =
-  | { kind: 'feed'; id: 'foryou' | 'tracked' }
+  | { kind: 'feed'; id: 'foryou' | 'tracked' | 'x' }
   | { kind: 'board'; slug: string }
 
 function capitalize(s: string) {
@@ -27,11 +28,19 @@ export default function HomeView() {
   const showTopBoardTabs = !isDesktop || isCompactSidebar
   const [params, setParams] = useSearchParams()
   const boardParam = params.get('board')
-  const [feedId, setFeedId] = useState<'foryou' | 'tracked'>('foryou')
-  const channel: Channel = boardParam ? { kind: 'board', slug: boardParam } : { kind: 'feed', id: feedId }
+  const tabParam = params.get('tab')
+  const [feedId, setFeedId] = useState<'foryou' | 'tracked' | 'x'>(
+    tabParam === 'x' ? 'x' : tabParam === 'tracked' ? 'tracked' : 'foryou',
+  )
+  const channel: Channel = boardParam
+    ? { kind: 'board', slug: boardParam }
+    : { kind: 'feed', id: tabParam === 'x' ? 'x' : tabParam === 'tracked' ? 'tracked' : feedId }
   const setChannel = (c: Channel) => {
     if (c.kind === 'board') setParams({ board: c.slug })
-    else { setFeedId(c.id); setParams({}) }
+    else {
+      setFeedId(c.id)
+      setParams(c.id === 'foryou' ? {} : { tab: c.id })
+    }
   }
   const showComposer = useComposerStore((s) => s.show)
 
@@ -152,6 +161,28 @@ export default function HomeView() {
             </span>
           </button>
 
+          {/* X Wire tab (Twitter posts auto-matched to Jupiter markets) */}
+          <button
+            onClick={() => setChannel({ kind: 'feed', id: 'x' })}
+            style={{
+              background: 'none', border: 'none', cursor: 'pointer',
+              padding: '12px 10px',
+              display: 'flex', alignItems: 'center', gap: 5,
+              borderBottom: channel.kind === 'feed' && channel.id === 'x'
+                ? '2px solid #fff'
+                : '2px solid transparent',
+              flexShrink: 0,
+            }}
+          >
+            <span style={{
+              fontSize: 15, fontWeight: channel.kind === 'feed' && channel.id === 'x' ? 700 : 400,
+              color: channel.kind === 'feed' && channel.id === 'x' ? '#fff' : C.secondary,
+              whiteSpace: 'nowrap',
+            }}>
+              X Wire
+            </span>
+          </button>
+
           {/* Board tabs (wide desktop uses the left sidebar; compact/mobile uses top rail) */}
           {showTopBoardTabs && CURATED_BOARDS.map((board) => {
             const active = channel.kind === 'board' && channel.slug === board.slug
@@ -181,7 +212,9 @@ export default function HomeView() {
       </div>
 
       {/* Feed */}
-      {loading && ranked.length === 0 ? (
+      {channel.kind === 'feed' && channel.id === 'x' ? (
+        <TwitterFeedPanel />
+      ) : loading && ranked.length === 0 ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}>
           <div className="spin" style={{ width: 24, height: 24, border: `2px solid ${C.divider}`, borderTopColor: '#fff', borderRadius: '50%' }} />
         </div>

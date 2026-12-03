@@ -1,0 +1,228 @@
+import { create } from 'zustand'
+import type { MarketRef } from '@/constants/models'
+import type { JupCoin } from '@/lib/jupPerps'
+import { supabase } from '@/lib/supabase'
+import {
+  fetchFreshTwitterWire,
+  importTweetFromUrl,
+  normalizeCachedRow,
+  type PortedTweet,
+} from '@/lib/twitterFeed'
+import {
+  getJupPredictionPool,
+  matchTweetToJupiter,
+} from '@/lib/twitterMarketMatcher'
+
+export interface MatchedTweet extends PortedTweet {
+  matchedMarket?: MarketRef | null
+  matchedPerp?: JupCoin | null
+}
+
+const LOCAL_CACHE_KEY = 'yuso_twitter_wire_v1'
+const REFRESH_COOLDOWN_MS = 90_000
+
+function loadLocalCache(): MatchedTweet[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_CACHE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function saveLocalCache(items: MatchedTweet[]) {
+  try {
+    localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(items.slice(0, 40)))
+  } catch {}
+}
+
+async function upsertTweetsToSupabase(items: MatchedTweet[]) {
+  if (items.length === 0) return
+  try {
+    const rows = items.slice(0, 35).map((t) => ({
+      tweet_id: t.tweetId,
+      author_handle: t.authorHandle,
+      author_name: t.authorName,
+      author_avatar: t.authorAvatar ?? null,
+      author_verified: t.authorVerified,
+      body: t.body,
+      media_url: t.mediaUrl ?? null,
+      tweet_url: t.tweetUrl,
+      category: t.category,
+      created_at: t.createdAt,
+      cached_at: new Date().toISOString(),
+      matched_market_id: t.matchedMarket?.id ?? t.matchedMarketId ?? null,
+      matched_perp_coin: t.matchedPerp ?? t.matchedPerpCoin ?? null,
+      match_score: t.matchScore ?? null,
+      source: t.source ?? 'wire',
+    }))
+    await supabase.from('twitter_posts').upsert(rows, { onConflict: 'tweet_id' })
+  } catch {
+    // Table may not be migrated yet; localStorage cache still works seamlessly
+  }
+}
+
+interface TwitterFeedState {
+  tweets: MatchedTweet[]
+  loading: boolean
+  refreshing: boolean
+  importing: boolean
+  error: string | null
+  lastRefreshedAt: number
+
+  load: (force?: boolean) => Promise<void>
+  importTweet: (url: string) => Promise<MatchedTweet>
+  setManualMarket: (tweetId: string, market: MarketRef) => Promise<void>
+}
+
+export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
+  tweets: loadLocalCache(),
+  loading: false,
+  refreshing: false,
+  importing: false,
+  error: null,
+  lastRefreshedAt: 0,
+
+  load: async (force = false) => {
+    const state = get()
+    if (state.refreshing) return
+    if (!force && state.tweets.length > 0 && Date.now() - state.lastRefreshedAt < REFRESH_COOLDOWN_MS) {
+      return
+    }
+
+    set({
+      loading: state.tweets.length === 0,
+      refreshing: true,
+      error: null,
+    })
+
+    try {
+      // 1) Read Supabase cache + live wire + Jupiter Prediction market pool in parallel
+      const [supaRes, freshWire, jupPool] = await Promise.all([
+        Promise.resolve(
+          supabase
+            .from('twitter_posts')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(45),
+        ).catch(() => ({ data: null, error: true })),
+        fetchFreshTwitterWire().catch(() => [] as PortedTweet[]),
+        getJupPredictionPool(force).catch(() => []),
+      ])
+
+      const supaTweets: PortedTweet[] = Array.isArray((supaRes as any)?.data)
+        ? (supaRes as any).data.map(normalizeCachedRow)
+        : []
+
+      // Merge fresh wire + Supabase cache (dedupe by tweetId, preserve any cached manual match)
+      const byId = new Map<string, PortedTweet>()
+      for (const t of supaTweets) byId.set(t.tweetId, t)
+      for (const t of freshWire) {
+        const existing = byId.get(t.tweetId)
+        byId.set(t.tweetId, {
+          ...t,
+          matchedMarketId: existing?.matchedMarketId ?? t.matchedMarketId ?? null,
+          matchedPerpCoin: existing?.matchedPerpCoin ?? t.matchedPerpCoin ?? null,
+          matchScore: existing?.matchScore ?? t.matchScore ?? null,
+        })
+      }
+
+      const merged = Array.from(byId.values())
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, 40)
+
+      // 2) Match every tweet to live Jupiter Prediction markets + Jupiter Perps
+      const existingById = new Map(get().tweets.map((t) => [t.tweetId, t]))
+      const matched: MatchedTweet[] = await Promise.all(
+        merged.map(async (tweet, idx) => {
+          const prev = existingById.get(tweet.tweetId)
+          if (!force && prev?.matchedMarket && !tweet.matchedMarketId) {
+            return { ...tweet, matchedMarket: prev.matchedMarket, matchedPerp: prev.matchedPerp }
+          }
+          const res = await matchTweetToJupiter({
+            body: tweet.body,
+            category: tweet.category,
+            cachedMarketId: tweet.matchedMarketId,
+            cachedPerpCoin: tweet.matchedPerpCoin,
+            pool: jupPool,
+            // Only do remote Jupiter search fallback on top 8 unmatched tweets to stay fast
+            allowRemoteSearch: idx < 8,
+          })
+          return {
+            ...tweet,
+            matchedMarket: res.market,
+            matchedMarketId: res.market?.id ?? tweet.matchedMarketId ?? null,
+            matchedPerp: res.perpCoin,
+            matchedPerpCoin: res.perpCoin ?? tweet.matchedPerpCoin ?? null,
+            matchScore: res.score || tweet.matchScore || null,
+          }
+        }),
+      )
+
+      set({
+        tweets: matched,
+        loading: false,
+        refreshing: false,
+        lastRefreshedAt: Date.now(),
+      })
+      saveLocalCache(matched)
+      upsertTweetsToSupabase(matched)
+    } catch (e: any) {
+      set({
+        loading: false,
+        refreshing: false,
+        error: e?.message ?? 'Failed to load Twitter feed',
+      })
+    }
+  },
+
+  importTweet: async (url) => {
+    set({ importing: true, error: null })
+    try {
+      const tweet = await importTweetFromUrl(url)
+      const jupPool = await getJupPredictionPool().catch(() => [])
+      const res = await matchTweetToJupiter({
+        body: tweet.body,
+        category: tweet.category,
+        pool: jupPool,
+        allowRemoteSearch: true,
+      })
+
+      const enriched: MatchedTweet = {
+        ...tweet,
+        matchedMarket: res.market,
+        matchedMarketId: res.market?.id ?? null,
+        matchedPerp: res.perpCoin,
+        matchedPerpCoin: res.perpCoin ?? null,
+        matchScore: res.score,
+      }
+
+      const next = [enriched, ...get().tweets.filter((t) => t.tweetId !== enriched.tweetId)]
+      set({ tweets: next, importing: false })
+      saveLocalCache(next)
+      upsertTweetsToSupabase([enriched])
+      return enriched
+    } catch (e: any) {
+      set({ importing: false, error: e?.message ?? 'Could not import tweet' })
+      throw e
+    }
+  },
+
+  setManualMarket: async (tweetId, market) => {
+    const next = get().tweets.map((t) =>
+      t.tweetId === tweetId
+        ? { ...t, matchedMarket: market, matchedMarketId: market.id, matchScore: 10 }
+        : t,
+    )
+    set({ tweets: next })
+    saveLocalCache(next)
+    try {
+      await supabase
+        .from('twitter_posts')
+        .update({ matched_market_id: market.id, match_score: 10 })
+        .eq('tweet_id', tweetId)
+    } catch {}
+  },
+}))
