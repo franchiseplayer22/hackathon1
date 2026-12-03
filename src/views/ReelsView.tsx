@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  RefreshCw, Link2, Check, ExternalLink, Search, X,
-  SlidersHorizontal, ChevronUp, ChevronDown, Volume2, VolumeX, Play, Pause,
+  RefreshCw, Link2, Check, X,
+  SlidersHorizontal, Volume2, VolumeX, Play, Pause,
 } from 'lucide-react'
-import type { MarketRef } from '@/constants/models'
 import { useTwitterFeedStore, type MatchedTweet } from '@/stores/useTwitterFeedStore'
 import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
 import { usePredictSheetStore } from '@/stores/usePredictSheetStore'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 import type { WireCategory } from '@/lib/twitterFeed'
 import { COIN_LOGO, relativeTime } from '@/components/PostCard'
-import { searchEvents, eventToMarketRef, toMarketRef } from '@/lib/jupPredict'
+import { fetchEvent, type PredEvent, type PredMarket } from '@/lib/jupPredict'
 import TwitterFeedPanel from '@/components/TwitterFeedPanel'
 
 const GEIST = "'Geist', system-ui, sans-serif"
+
+// yuso brand colors
+const YUSO_GREEN = '#00C805'
+const YUSO_RED = '#EB2E2B'
 
 const CATEGORIES: Array<{ id: WireCategory; label: string }> = [
   { id: 'all',      label: 'All' },
@@ -27,8 +30,6 @@ const CATEGORIES: Array<{ id: WireCategory; label: string }> = [
 ]
 
 function getProxiedVideoUrl(rawUrl: string): string {
-  // Proxy video.twimg.com through our Vercel streaming proxy (with Range support)
-  // so X MP4 URLs never 403 or stall in mobile Safari / Chrome.
   if (rawUrl.includes('video.twimg.com') && typeof window !== 'undefined' && window.location.hostname !== 'localhost') {
     return `/api/media-proxy?url=${encodeURIComponent(rawUrl)}`
   }
@@ -42,11 +43,14 @@ function formatTime(sec: number): string {
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
 }
 
+function yesProbOf(m: PredMarket): number {
+  const p = m.buyYes || m.sellYes || 0.5
+  return Math.max(0.01, Math.min(0.99, p))
+}
+
 function ReelSlide({
   tweet,
   index,
-  total,
-  isDesktop,
   isActive,
   shouldPreload,
   muted,
@@ -54,8 +58,6 @@ function ReelSlide({
 }: {
   tweet: MatchedTweet
   index: number
-  total: number
-  isDesktop: boolean
   isActive: boolean
   shouldPreload: boolean
   muted: boolean
@@ -64,12 +66,10 @@ function ReelSlide({
   const navigate = useNavigate()
   const openTrade = useTradeSheetStore((s) => s.open)
   const openPredict = usePredictSheetStore((s) => s.open)
-  const setManualMarket = useTwitterFeedStore((s) => s.setManualMarket)
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const scrubBarRef = useRef<HTMLDivElement>(null)
   const pauseIconTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const rawVideoUrl = tweet.videoUrl || ''
   const [videoSrc, setVideoSrc] = useState(() => getProxiedVideoUrl(rawVideoUrl))
@@ -83,18 +83,28 @@ function ReelSlide({
   const progressRef = useRef(0)
 
   const [captionExpanded, setCaptionExpanded] = useState(false)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const [searching, setSearching] = useState(false)
-  const [results, setResults] = useState<MarketRef[]>([])
+  const [moreOpen, setMoreOpen] = useState(false)
 
-  // Reset source if tweet changes
+  // Fetch full Jupiter event when active so multi-outcome markets show sibling outcomes + "More" pill
+  const market = tweet.matchedMarket ?? null
+  const [eventData, setEventData] = useState<PredEvent | null>(null)
+  const [selectedSubId, setSelectedSubId] = useState<string | null>(null)
+  const fetchedEventRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    const eventId = market?.eventId
+    if (!isActive || !eventId || fetchedEventRef.current === eventId) return
+    fetchedEventRef.current = eventId
+    fetchEvent(eventId)
+      .then((ev) => setEventData(ev))
+      .catch(() => {})
+  }, [isActive, market?.eventId])
+
   useEffect(() => {
     setVideoSrc(getProxiedVideoUrl(rawVideoUrl))
     setVideoReady(false)
   }, [rawVideoUrl])
 
-  // Keep DOM muted state synced
   useEffect(() => {
     const v = videoRef.current
     if (!v) return
@@ -103,8 +113,7 @@ function ReelSlide({
     v.volume = 1
   }, [muted])
 
-  // Rock-solid autoplay controller (ported from Nexus MonitorClient):
-  // plays on active change, loadeddata, canplay, canplaythrough, and tab visibility
+  // Rock-solid autoplay controller (Nexus MonitorClient pattern)
   const tryPlay = useCallback(() => {
     const v = videoRef.current
     if (!v || !isActive || userPaused) return
@@ -113,7 +122,6 @@ function ReelSlide({
     const p = v.play()
     if (p && typeof p.catch === 'function') {
       p.catch(() => {
-        // If unmuted autoplay was blocked by browser policy, force muted autoplay so video never stalls
         if (!v.muted) {
           v.muted = true
           v.play().catch(() => {})
@@ -138,7 +146,7 @@ function ReelSlide({
       if (!isActive) {
         setUserPaused(false)
         setCaptionExpanded(false)
-        setPickerOpen(false)
+        setMoreOpen(false)
       }
     }
   }, [isActive, userPaused, videoSrc, tryPlay])
@@ -152,7 +160,6 @@ function ReelSlide({
     return () => document.removeEventListener('visibilitychange', onVis)
   }, [tryPlay])
 
-  // Tap video to toggle play/pause with brief centered glass feedback (Nexus style)
   function handleVideoTap() {
     if (captionExpanded) {
       setCaptionExpanded(false)
@@ -173,10 +180,10 @@ function ReelSlide({
     }
     setShowPauseIcon(true)
     if (pauseIconTimer.current) clearTimeout(pauseIconTimer.current)
-    pauseIconTimer.current = setTimeout(() => setShowPauseIcon(false), 600)
+    pauseIconTimer.current = setTimeout(() => setShowPauseIcon(false), 550)
   }
 
-  // Edge-to-edge touch + mouse scrub bar (exact Nexus pattern)
+  // Edge-to-edge touch scrub bar
   const updateScrub = useCallback((clientX: number) => {
     const bar = scrubBarRef.current
     const v = videoRef.current
@@ -225,43 +232,56 @@ function ReelSlide({
     }
   }, [userPaused])
 
-  // Manual Jupiter market search
-  useEffect(() => {
-    if (!pickerOpen) return
-    clearTimeout(searchTimer.current)
-    const q = query.trim()
-    if (!q) { setResults([]); return }
-    searchTimer.current = setTimeout(async () => {
-      setSearching(true)
-      try {
-        const events = await searchEvents(q, 8)
-        const refs: MarketRef[] = []
-        for (const ev of events) {
-          const open = ev.markets.filter((m) => m.status === 'open')
-          if (open.length === 1) refs.push(toMarketRef(open[0], ev))
-          else {
-            const ref = eventToMarketRef(ev)
-            if (ref) refs.push(ref)
-          }
-        }
-        setResults(refs.slice(0, 6))
-      } catch {
-        setResults([])
-      } finally {
-        setSearching(false)
-      }
-    }, 280)
-    return () => clearTimeout(searchTimer.current)
-  }, [query, pickerOpen])
+  // Resolve multi-market siblings (from fetched event OR market.submarkets)
+  const openSiblings: Array<{ id: string; title: string; prob: number; outcomes: [string, string] }> = (() => {
+    if (eventData && eventData.markets.length > 0) {
+      return eventData.markets
+        .filter((m) => m.status === 'open')
+        .map((m) => ({
+          id: m.marketId,
+          title: m.title,
+          prob: yesProbOf(m),
+          outcomes: [m.outcomes[0] || 'Yes', m.outcomes[1] || 'No'] as [string, string],
+        }))
+        .sort((a, b) => b.prob - a.prob)
+    }
+    if (market?.submarkets && market.submarkets.length > 1) {
+      return [...market.submarkets]
+        .map((s) => ({
+          id: s.id,
+          title: s.label,
+          prob: Math.max(0.01, Math.min(0.99, s.probability)),
+          outcomes: ['Yes', 'No'] as [string, string],
+        }))
+        .sort((a, b) => b.prob - a.prob)
+    }
+    return []
+  })()
 
-  const initial = (tweet.authorName || tweet.authorHandle || 'X').trim()[0]?.toUpperCase() || 'X'
-  const perpCoin = tweet.matchedPerp ?? tweet.matchedPerpCoin ?? null
-  const market = tweet.matchedMarket ?? null
-  const prob0 = market ? Math.max(0.01, Math.min(0.99, market.leadingProbability ?? 0.5)) : 0.5
+  const isMultiMarket = openSiblings.length > 1
+  const activeSibling = isMultiMarket
+    ? openSiblings.find((s) => s.id === (selectedSubId || market?.id)) ?? openSiblings[0]
+    : null
+
+  // Event headline vs submarket subtitle (1:1 to Nexus screenshot)
+  const rawQuestion = market?.displayQuestion ?? market?.question ?? ''
+  const splitIdx = rawQuestion.indexOf(' — ')
+  const eventHeadline = eventData?.title || (splitIdx > 0 ? rawQuestion.slice(0, splitIdx) : rawQuestion)
+  const submarketSubtitle = activeSibling
+    ? (activeSibling.title !== eventHeadline ? activeSibling.title : null)
+    : (splitIdx > 0 ? rawQuestion.slice(splitIdx + 3) : null)
+
+  const activeMarketId = activeSibling?.id ?? market?.slug ?? market?.id ?? ''
+  const prob0 = activeSibling
+    ? activeSibling.prob
+    : Math.max(0.01, Math.min(0.99, market?.leadingProbability ?? 0.5))
   const pct0 = Math.round(prob0 * 100)
   const pct1 = 100 - pct0
-  const out0 = market?.outcomes?.[0]?.trim() || 'Yes'
-  const out1 = market?.outcomes?.[1]?.trim() || 'No'
+  const out0 = activeSibling?.outcomes?.[0] || market?.outcomes?.[0]?.trim() || 'Yes'
+  const out1 = activeSibling?.outcomes?.[1] || market?.outcomes?.[1]?.trim() || 'No'
+
+  const perpCoin = tweet.matchedPerp ?? tweet.matchedPerpCoin ?? null
+  const initial = (tweet.authorHandle || tweet.authorName || 'X').trim()[0]?.toUpperCase() || 'X'
 
   return (
     <section
@@ -275,6 +295,8 @@ function ReelSlide({
         overflow: 'hidden',
         flexShrink: 0,
         backgroundColor: '#000',
+        display: 'flex',
+        flexDirection: 'column',
         scrollSnapAlign: 'start',
         scrollSnapStop: 'always',
         contain: 'layout paint size',
@@ -284,15 +306,17 @@ function ReelSlide({
         fontFamily: GEIST,
       }}
     >
-      {/* Full-bleed video layer + instant poster underneath */}
+      {/* Video stage: fills upper viewport cleanly, zero overlap with info stack below */}
       <div
         onClick={handleVideoTap}
         style={{
-          position: 'absolute',
-          inset: 0,
+          flex: 1,
+          minHeight: 0,
+          width: '100%',
+          position: 'relative',
           backgroundColor: '#000',
           cursor: 'pointer',
-          zIndex: 1,
+          overflow: 'hidden',
         }}
       >
         {tweet.mediaUrl && (
@@ -308,7 +332,7 @@ function ReelSlide({
               objectFit: 'contain',
               backgroundColor: '#000',
               opacity: videoReady ? 0 : 1,
-              transition: 'opacity 0.18s ease',
+              transition: 'opacity 0.16s ease',
               pointerEvents: 'none',
             }}
           />
@@ -335,7 +359,6 @@ function ReelSlide({
             setProgress(v.duration ? v.currentTime / v.duration : 0)
           }}
           onError={() => {
-            // If proxy failed (e.g. local dev without /api), fall back straight to direct video URL
             if (videoSrc !== rawVideoUrl && rawVideoUrl) {
               setVideoSrc(rawVideoUrl)
             }
@@ -350,109 +373,73 @@ function ReelSlide({
             display: 'block',
           }}
         />
-      </div>
 
-      {/* Centered brief play/pause feedback icon */}
-      {(showPauseIcon || userPaused) && (
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            zIndex: 10,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            pointerEvents: 'none',
-          }}
-        >
+        {/* Brief centered glass play/pause indicator */}
+        {(showPauseIcon || userPaused) && (
           <div
             style={{
-              width: 60,
-              height: 60,
-              borderRadius: '50%',
-              background: 'rgba(0,0,0,0.48)',
-              backdropFilter: 'blur(8px)',
-              WebkitBackdropFilter: 'blur(8px)',
+              position: 'absolute',
+              inset: 0,
+              zIndex: 8,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              pointerEvents: 'none',
             }}
           >
-            {userPaused ? (
-              <Play size={26} color="#fff" fill="#fff" style={{ marginLeft: 3 }} />
-            ) : (
-              <Pause size={26} color="#fff" fill="#fff" />
-            )}
+            <div
+              style={{
+                width: 58,
+                height: 58,
+                borderRadius: '50%',
+                background: 'rgba(0,0,0,0.48)',
+                backdropFilter: 'blur(8px)',
+                WebkitBackdropFilter: 'blur(8px)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {userPaused ? (
+                <Play size={25} color="#fff" fill="#fff" style={{ marginLeft: 3 }} />
+              ) : (
+                <Pause size={25} color="#fff" fill="#fff" />
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* Subtle top gradient scrim so floating top nav is always legible */}
+      {/* Bottom info stack directly under video — 1:1 with Nexus screenshot */}
       <div
         style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          height: 110,
-          background: 'linear-gradient(rgba(0,0,0,0.72), transparent)',
-          pointerEvents: 'none',
-          zIndex: 2,
-        }}
-      />
-
-      {/* Bottom gradient scrim — expands when caption is tapped (exact Nexus pattern) */}
-      <div
-        onClick={captionExpanded ? () => setCaptionExpanded(false) : undefined}
-        style={{
-          position: 'absolute',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          height: captionExpanded ? '100%' : '52%',
-          background: captionExpanded
-            ? 'rgba(0,0,0,0.68)'
-            : 'linear-gradient(transparent 0%, rgba(0,0,0,0.55) 45%, rgba(0,0,0,0.92) 100%)',
-          pointerEvents: captionExpanded ? 'auto' : 'none',
-          zIndex: 2,
-          transition: 'height 0.22s ease, background 0.22s ease',
-        }}
-      />
-
-      {/* Bottom flat overlay: author + caption + frameless Jupiter market pills */}
-      <div
-        style={{
-          position: 'absolute',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          padding: isDesktop ? '0 16px 20px' : '0 14px 18px',
-          zIndex: 4,
-          opacity: isScrubbing ? 0 : 1,
-          transition: 'opacity 0.18s ease',
-          pointerEvents: isScrubbing ? 'none' : 'auto',
+          flexShrink: 0,
+          backgroundColor: '#000',
+          padding: '12px 14px 16px',
+          opacity: isScrubbing ? 0.15 : 1,
+          transition: 'opacity 0.15s ease',
         }}
       >
-        {/* Author line */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 5 }}>
+        {/* 1. X profile row: avatar + @handle + relative time */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 8 }}>
           <a
             href={tweet.tweetUrl}
             target="_blank"
             rel="noreferrer"
             onClick={(e) => e.stopPropagation()}
-            style={{ display: 'flex', alignItems: 'center', gap: 7, textDecoration: 'none', minWidth: 0 }}
+            style={{ display: 'flex', alignItems: 'center', gap: 9, textDecoration: 'none', minWidth: 0 }}
           >
             <div
               style={{
-                width: 26,
-                height: 26,
+                width: 28,
+                height: 28,
                 borderRadius: '50%',
-                background: 'rgba(255,255,255,0.12)',
-                border: '1px solid rgba(255,255,255,0.2)',
+                backgroundColor: '#1E1E22',
+                border: '0.5px solid rgba(255,255,255,0.12)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: 700,
                 color: '#fff',
                 overflow: 'hidden',
@@ -467,10 +454,10 @@ function ReelSlide({
             </div>
             <span
               style={{
-                fontSize: 14,
+                fontSize: 15.5,
                 fontWeight: 700,
-                color: '#fff',
-                textShadow: '0 1px 4px rgba(0,0,0,0.55)',
+                color: '#FFFFFF',
+                letterSpacing: -0.2,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -479,132 +466,113 @@ function ReelSlide({
               @{tweet.authorHandle}
             </span>
           </a>
-          <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)', textShadow: '0 1px 3px rgba(0,0,0,0.5)', flexShrink: 0 }}>
+          <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.34)', flexShrink: 0 }}>
             {relativeTime(tweet.createdAt)}
-          </span>
-          <a
-            href={tweet.tweetUrl}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            title="Open on X"
-            style={{ color: 'rgba(255,255,255,0.5)', display: 'inline-flex', padding: 2, marginLeft: 'auto' }}
-          >
-            <ExternalLink size={13} />
-          </a>
-          <span style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.35)', fontVariantNumeric: 'tabular-nums' }}>
-            {index + 1}/{total}
           </span>
         </div>
 
-        {/* Tweet caption — 2-line clamp, tap to expand (Nexus UX) */}
+        {/* 2. Caption: strictly 2 lines with ellipsis, tap to expand full caption */}
         {tweet.body && (
           <div
-            onClick={(e) => { e.stopPropagation(); setCaptionExpanded((v) => !v) }}
+            onClick={(e) => { e.stopPropagation(); setCaptionExpanded(true) }}
             style={{
-              fontSize: 13,
+              fontSize: 14,
               fontWeight: 400,
-              color: 'rgba(255,255,255,0.82)',
-              lineHeight: 1.4,
-              marginBottom: market || perpCoin ? 10 : 8,
-              textShadow: '0 1px 4px rgba(0,0,0,0.55)',
+              color: 'rgba(255,255,255,0.74)',
+              lineHeight: 1.42,
+              marginBottom: 14,
               cursor: 'pointer',
-              ...(captionExpanded
-                ? { maxHeight: '42vh', overflowY: 'auto' }
-                : {
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical' as const,
-                    overflow: 'hidden',
-                  }),
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
             }}
           >
             {tweet.body}
           </div>
         )}
 
-        {/* Frameless matched Jupiter Prediction market (Nexus flat style) */}
-        {market && (
-          <div style={{ marginBottom: perpCoin ? 8 : 0 }}>
+        {/* 3. Matched Jupiter Prediction Market (1:1 Nexus layout, yuso colors) */}
+        {market ? (
+          <div>
             <div
-              onClick={(e) => { e.stopPropagation(); navigate(`/market/${market.slug}`) }}
-              style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, cursor: 'pointer' }}
+              onClick={(e) => { e.stopPropagation(); navigate(`/market/${activeMarketId}`) }}
+              style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 14, cursor: 'pointer' }}
             >
-              {market.imageUrl && (
-                <img
-                  src={market.imageUrl}
-                  alt=""
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 10,
-                    objectFit: 'cover',
-                    border: '0.5px solid rgba(255,255,255,0.16)',
-                    backgroundColor: '#161618',
-                    flexShrink: 0,
-                  }}
-                />
-              )}
+              <div
+                style={{
+                  width: 46,
+                  height: 46,
+                  borderRadius: 12,
+                  backgroundColor: '#1A1A1E',
+                  border: '0.5px solid rgba(255,255,255,0.1)',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                  marginTop: 2,
+                }}
+              >
+                {market.imageUrl && (
+                  <img
+                    src={market.imageUrl}
+                    alt=""
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                  />
+                )}
+              </div>
+
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div
                   style={{
-                    fontSize: 14,
-                    fontWeight: 600,
-                    color: 'rgba(255,255,255,0.92)',
-                    lineHeight: 1.3,
-                    textShadow: '0 1px 6px rgba(0,0,0,0.6)',
+                    fontSize: 15.5,
+                    fontWeight: 700,
+                    color: '#FFFFFF',
+                    lineHeight: 1.28,
+                    letterSpacing: -0.2,
                     display: '-webkit-box',
                     WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical' as const,
+                    WebkitBoxOrient: 'vertical',
                     overflow: 'hidden',
                   }}
                 >
-                  {market.displayQuestion ?? market.question}
+                  {eventHeadline}
                 </div>
-                {tweet.matchReason && (
-                  <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {tweet.matchReason}
+                {submarketSubtitle && (
+                  <div
+                    style={{
+                      fontSize: 12.5,
+                      color: 'rgba(255,255,255,0.46)',
+                      lineHeight: 1.35,
+                      marginTop: 3,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {submarketSubtitle}
                   </div>
                 )}
+                <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.28)', marginTop: 3 }}>
+                  Jupiter
+                </div>
               </div>
-              <button
-                onClick={(e) => { e.stopPropagation(); setPickerOpen(true) }}
-                title="Swap matched Jupiter market"
-                style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: '50%',
-                  background: 'rgba(255,255,255,0.08)',
-                  border: '0.5px solid rgba(255,255,255,0.14)',
-                  color: 'rgba(255,255,255,0.65)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                }}
-              >
-                <SlidersHorizontal size={13} />
-              </button>
             </div>
 
-            {/* Yes / No glass pills — exact Nexus styling, wired to Jupiter PredictSheet */}
+            {/* Bottom pill row: Yes | No | (More ONLY if multi-market) */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <button
                 onClick={(e) => {
                   e.stopPropagation()
-                  openPredict({ marketId: market.id, isYes: true })
+                  openPredict({ marketId: activeMarketId, isYes: true })
                 }}
                 style={{
                   flex: 1,
-                  padding: '9px 0',
+                  height: 44,
                   borderRadius: 999,
-                  background: 'rgba(34,197,94,0.16)',
-                  backdropFilter: 'blur(8px)',
-                  WebkitBackdropFilter: 'blur(8px)',
-                  border: '0.5px solid rgba(34,197,94,0.38)',
-                  color: '#22c55e',
-                  fontSize: 13.5,
+                  background: 'rgba(0, 200, 5, 0.12)',
+                  border: '1px solid rgba(0, 200, 5, 0.26)',
+                  color: YUSO_GREEN,
+                  fontSize: 14.5,
                   fontWeight: 700,
                   cursor: 'pointer',
                   fontFamily: 'inherit',
@@ -616,18 +584,16 @@ function ReelSlide({
               <button
                 onClick={(e) => {
                   e.stopPropagation()
-                  openPredict({ marketId: market.id, isYes: false })
+                  openPredict({ marketId: activeMarketId, isYes: false })
                 }}
                 style={{
                   flex: 1,
-                  padding: '9px 0',
+                  height: 44,
                   borderRadius: 999,
-                  background: 'rgba(239,68,68,0.16)',
-                  backdropFilter: 'blur(8px)',
-                  WebkitBackdropFilter: 'blur(8px)',
-                  border: '0.5px solid rgba(239,68,68,0.38)',
-                  color: '#ef4444',
-                  fontSize: 13.5,
+                  background: 'rgba(235, 46, 43, 0.12)',
+                  border: '1px solid rgba(235, 46, 43, 0.26)',
+                  color: YUSO_RED,
+                  fontSize: 14.5,
                   fontWeight: 700,
                   cursor: 'pointer',
                   fontFamily: 'inherit',
@@ -636,122 +602,299 @@ function ReelSlide({
               >
                 {out1} {pct1}¢
               </button>
+              {isMultiMarket && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setMoreOpen(true)
+                  }}
+                  style={{
+                    height: 44,
+                    padding: '0 20px',
+                    borderRadius: 999,
+                    flexShrink: 0,
+                    background: 'rgba(255,255,255,0.08)',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    color: 'rgba(255,255,255,0.78)',
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  More
+                </button>
+              )}
             </div>
           </div>
-        )}
-
-        {/* Jupiter Perps Long / Short glass pills */}
-        {perpCoin && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button
-              onClick={(e) => { e.stopPropagation(); openTrade({ coin: perpCoin, side: 'long', leverage: 5 }) }}
-              style={{
-                flex: 1,
-                padding: '9px 0',
-                borderRadius: 999,
-                background: 'rgba(34,197,94,0.14)',
-                backdropFilter: 'blur(8px)',
-                WebkitBackdropFilter: 'blur(8px)',
-                border: '0.5px solid rgba(34,197,94,0.34)',
-                color: '#22c55e',
-                fontSize: 13,
-                fontWeight: 700,
-                cursor: 'pointer',
-                fontFamily: 'inherit',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-              }}
-            >
-              {COIN_LOGO[perpCoin] && (
-                <img src={COIN_LOGO[perpCoin]} alt={perpCoin} style={{ width: 15, height: 15, borderRadius: '50%' }} />
-              )}
-              Long {perpCoin}
-            </button>
-            <button
-              onClick={(e) => { e.stopPropagation(); openTrade({ coin: perpCoin, side: 'short', leverage: 5 }) }}
-              style={{
-                flex: 1,
-                padding: '9px 0',
-                borderRadius: 999,
-                background: 'rgba(239,68,68,0.14)',
-                backdropFilter: 'blur(8px)',
-                WebkitBackdropFilter: 'blur(8px)',
-                border: '0.5px solid rgba(239,68,68,0.34)',
-                color: '#ef4444',
-                fontSize: 13,
-                fontWeight: 700,
-                cursor: 'pointer',
-                fontFamily: 'inherit',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-              }}
-            >
-              Short {perpCoin}
-            </button>
-            {!market && (
-              <button
-                onClick={(e) => { e.stopPropagation(); setPickerOpen(true) }}
-                title="Match a Jupiter prediction market"
+        ) : perpCoin ? (
+          /* Matched Jupiter Perp fallback (same 1:1 layout, no More pill) */
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+              <div
                 style={{
-                  width: 38,
-                  height: 36,
+                  width: 46,
+                  height: 46,
+                  borderRadius: 12,
+                  backgroundColor: '#16161A',
+                  border: '0.5px solid rgba(255,255,255,0.1)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                {COIN_LOGO[perpCoin] && (
+                  <img src={COIN_LOGO[perpCoin]} alt={perpCoin} style={{ width: 28, height: 28, borderRadius: '50%' }} />
+                )}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 15.5, fontWeight: 700, color: '#FFFFFF', lineHeight: 1.28 }}>
+                  {perpCoin}-PERP
+                </div>
+                {tweet.matchReason && (
+                  <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.46)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {tweet.matchReason}
+                  </div>
+                )}
+                <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.28)', marginTop: 3 }}>
+                  Jupiter Perps
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                onClick={(e) => { e.stopPropagation(); openTrade({ coin: perpCoin, side: 'long', leverage: 5 }) }}
+                style={{
+                  flex: 1,
+                  height: 44,
                   borderRadius: 999,
-                  background: 'rgba(255,255,255,0.08)',
-                  border: '0.5px solid rgba(255,255,255,0.14)',
-                  color: 'rgba(255,255,255,0.75)',
+                  background: 'rgba(0, 200, 5, 0.12)',
+                  border: '1px solid rgba(0, 200, 5, 0.26)',
+                  color: YUSO_GREEN,
+                  fontSize: 14.5,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                }}
+              >
+                Long {perpCoin}
+              </button>
+              <button
+                onClick={(e) => { e.stopPropagation(); openTrade({ coin: perpCoin, side: 'short', leverage: 5 }) }}
+                style={{
+                  flex: 1,
+                  height: 44,
+                  borderRadius: 999,
+                  background: 'rgba(235, 46, 43, 0.12)',
+                  border: '1px solid rgba(235, 46, 43, 0.26)',
+                  color: YUSO_RED,
+                  fontSize: 14.5,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                }}
+              >
+                Short {perpCoin}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Expanded full caption overlay (tap caption to open, tap anywhere to dismiss) */}
+      {captionExpanded && (
+        <div
+          onClick={(e) => { e.stopPropagation(); setCaptionExpanded(false) }}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 25,
+            background: 'rgba(0,0,0,0.78)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'flex-end',
+            padding: '24px 18px 28px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 10 }}>
+            <div
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: '50%',
+                backgroundColor: '#1E1E22',
+                border: '0.5px solid rgba(255,255,255,0.14)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 11,
+                fontWeight: 700,
+                color: '#fff',
+                overflow: 'hidden',
+              }}
+            >
+              {tweet.authorAvatar ? (
+                <img src={tweet.authorAvatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : (
+                initial
+              )}
+            </div>
+            <span style={{ fontSize: 15, fontWeight: 700, color: '#fff' }}>@{tweet.authorHandle}</span>
+            <span style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.4)' }}>{relativeTime(tweet.createdAt)}</span>
+          </div>
+          <div
+            style={{
+              fontSize: 15,
+              lineHeight: 1.5,
+              color: 'rgba(255,255,255,0.92)',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              maxHeight: '55%',
+              overflowY: 'auto',
+            }}
+          >
+            {tweet.body}
+          </div>
+          <div style={{ marginTop: 16, fontSize: 11, color: 'rgba(255,255,255,0.35)', letterSpacing: 0.6, textTransform: 'uppercase' }}>
+            Tap anywhere to close
+          </div>
+        </div>
+      )}
+
+      {/* Multi-market outcomes sheet ("More" button — Nexus siblings drawer) */}
+      {moreOpen && isMultiMarket && (
+        <>
+          <div
+            onClick={(e) => { e.stopPropagation(); setMoreOpen(false) }}
+            style={{ position: 'absolute', inset: 0, zIndex: 30, background: 'rgba(0,0,0,0.6)' }}
+          />
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 31,
+              background: '#0A0A0C',
+              borderTop: '0.5px solid rgba(255,255,255,0.1)',
+              borderRadius: '22px 22px 0 0',
+              maxHeight: '72%',
+              display: 'flex',
+              flexDirection: 'column',
+              paddingBottom: 16,
+            }}
+          >
+            <div style={{ padding: '10px 0 6px', display: 'flex', justifyContent: 'center' }}>
+              <div style={{ width: 36, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.14)' }} />
+            </div>
+            <div style={{ padding: '6px 16px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
+              {market?.imageUrl && (
+                <img src={market.imageUrl} alt="" style={{ width: 36, height: 36, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }} />
+              )}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 15.5, fontWeight: 700, color: '#fff', lineHeight: 1.25 }}>
+                  {eventHeadline}
+                </div>
+                <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)', marginTop: 2 }}>
+                  {openSiblings.length} outcomes · Jupiter
+                </div>
+              </div>
+              <button
+                onClick={() => setMoreOpen(false)}
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: '50%',
+                  background: 'rgba(255,255,255,0.06)',
+                  border: 'none',
+                  color: 'rgba(255,255,255,0.6)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'pointer',
-                  flexShrink: 0,
                 }}
               >
-                <SlidersHorizontal size={14} />
+                <X size={15} />
               </button>
-            )}
-          </div>
-        )}
+            </div>
 
-        {/* Unmatched clip: tiny clean match pill */}
-        {!market && !perpCoin && (
-          <button
-            onClick={(e) => { e.stopPropagation(); setPickerOpen(true) }}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '7px 13px',
-              borderRadius: 999,
-              background: 'rgba(255,255,255,0.08)',
-              backdropFilter: 'blur(10px)',
-              WebkitBackdropFilter: 'blur(10px)',
-              border: '0.5px solid rgba(255,255,255,0.16)',
-              color: 'rgba(255,255,255,0.85)',
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: 'pointer',
-              fontFamily: 'inherit',
-            }}
-          >
-            <SlidersHorizontal size={12} />
-            Match Jupiter market
-          </button>
-        )}
-      </div>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '0 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {openSiblings.map((sib) => {
+                const selected = sib.id === activeMarketId
+                const cents = Math.round(sib.prob * 100)
+                return (
+                  <button
+                    key={sib.id}
+                    onClick={() => {
+                      setSelectedSubId(sib.id)
+                      setMoreOpen(false)
+                      openPredict({ marketId: sib.id, isYes: true })
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '12px 14px',
+                      borderRadius: 14,
+                      background: selected ? 'rgba(0, 200, 5, 0.10)' : 'rgba(255,255,255,0.035)',
+                      border: selected ? '1px solid rgba(0, 200, 5, 0.35)' : '1px solid rgba(255,255,255,0.06)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      fontFamily: 'inherit',
+                    }}
+                  >
+                    <span
+                      style={{
+                        flex: 1,
+                        fontSize: 14,
+                        fontWeight: selected ? 700 : 500,
+                        color: '#fff',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {sib.title}
+                    </span>
+                    <span
+                      style={{
+                        padding: '5px 11px',
+                        borderRadius: 999,
+                        background: 'rgba(0, 200, 5, 0.14)',
+                        border: '0.5px solid rgba(0, 200, 5, 0.3)',
+                        color: YUSO_GREEN,
+                        fontSize: 13.5,
+                        fontWeight: 700,
+                        fontVariantNumeric: 'tabular-nums',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {cents}¢
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Scrubbing timestamp readout */}
       {isScrubbing && (
         <div
           style={{
             position: 'absolute',
-            bottom: 64,
+            bottom: 58,
             left: 0,
             right: 0,
-            zIndex: 12,
+            zIndex: 14,
             display: 'flex',
             justifyContent: 'center',
             pointerEvents: 'none',
@@ -759,12 +902,11 @@ function ReelSlide({
         >
           <span
             style={{
-              fontSize: 26,
+              fontSize: 24,
               fontWeight: 600,
               color: '#fff',
               fontVariantNumeric: 'tabular-nums',
-              textShadow: '0 2px 10px rgba(0,0,0,0.65)',
-              letterSpacing: '0.03em',
+              textShadow: '0 2px 10px rgba(0,0,0,0.7)',
             }}
           >
             {formatTime(currentTime)} / {formatTime(duration)}
@@ -772,7 +914,7 @@ function ReelSlide({
         </div>
       )}
 
-      {/* Edge-to-edge touch-scrubbable progress bar (exact Nexus pattern) */}
+      {/* Thin edge-to-edge touch-scrubbable progress bar */}
       <div
         ref={scrubBarRef}
         onClick={(e) => { e.stopPropagation(); updateScrub(e.clientX) }}
@@ -781,7 +923,7 @@ function ReelSlide({
           bottom: 0,
           left: 0,
           right: 0,
-          zIndex: 12,
+          zIndex: 14,
           height: isScrubbing ? 28 : 8,
           cursor: 'pointer',
           touchAction: 'none',
@@ -794,7 +936,7 @@ function ReelSlide({
             right: isScrubbing ? 14 : 0,
             bottom: isScrubbing ? 12 : 0,
             height: isScrubbing ? 4 : 2.5,
-            background: 'rgba(255,255,255,0.2)',
+            background: 'rgba(255,255,255,0.16)',
             borderRadius: isScrubbing ? 2 : 0,
           }}
         >
@@ -819,105 +961,10 @@ function ReelSlide({
               height: 14,
               borderRadius: '50%',
               background: '#fff',
-              boxShadow: '0 0 6px rgba(0,0,0,0.4)',
             }}
           />
         )}
       </div>
-
-      {/* Clean bottom-sheet Jupiter market picker */}
-      {pickerOpen && (
-        <>
-          <div
-            onClick={(e) => { e.stopPropagation(); setPickerOpen(false) }}
-            style={{
-              position: 'absolute',
-              inset: 0,
-              zIndex: 30,
-              background: 'rgba(0,0,0,0.55)',
-            }}
-          />
-          <div
-            onClick={(e) => e.stopPropagation()}
-            onTouchMove={(e) => e.stopPropagation()}
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 0,
-              zIndex: 31,
-              background: '#0C0C0E',
-              borderTop: '0.5px solid rgba(255,255,255,0.12)',
-              borderRadius: '20px 20px 0 0',
-              padding: '12px 14px 20px',
-              maxHeight: '62%',
-              display: 'flex',
-              flexDirection: 'column',
-            }}
-          >
-            <div style={{ width: 36, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.16)', margin: '0 auto 12px' }} />
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderRadius: 12, backgroundColor: '#18181D' }}>
-              <Search size={15} color="#8E8E93" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search Jupiter prediction markets…"
-                style={{ flex: 1, fontSize: 14, border: 'none', color: '#fff', outline: 'none' }}
-                autoFocus
-              />
-              <button
-                onClick={() => setPickerOpen(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, display: 'flex' }}
-              >
-                <X size={16} color="#8E8E93" />
-              </button>
-            </div>
-
-            <div style={{ marginTop: 10, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {searching && (
-                <div style={{ padding: '12px 4px', fontSize: 13, color: '#8E8E93' }}>Searching Jupiter…</div>
-              )}
-              {!searching && results.map((m) => (
-                <button
-                  key={m.id}
-                  onClick={() => {
-                    setManualMarket(tweet.tweetId, m)
-                    setPickerOpen(false)
-                    setQuery('')
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    padding: '9px 10px',
-                    borderRadius: 12,
-                    background: 'rgba(255,255,255,0.04)',
-                    border: '0.5px solid rgba(255,255,255,0.06)',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    width: '100%',
-                  }}
-                >
-                  {m.imageUrl && (
-                    <img src={m.imageUrl} alt="" style={{ width: 32, height: 32, borderRadius: 8, objectFit: 'cover', flexShrink: 0 }} />
-                  )}
-                  <span style={{ flex: 1, fontSize: 13, fontWeight: 500, color: '#EDEDF0' }} className="line-clamp-2">
-                    {m.question}
-                  </span>
-                  {m.leadingProbability != null && (
-                    <span style={{ fontSize: 13, fontWeight: 700, color: '#22c55e', fontFamily: GEIST, flexShrink: 0 }}>
-                      {Math.round(m.leadingProbability * 100)}¢
-                    </span>
-                  )}
-                </button>
-              ))}
-              {!searching && query.trim().length > 0 && results.length === 0 && (
-                <div style={{ padding: '12px 4px', fontSize: 13, color: '#8E8E93' }}>No open Jupiter markets found.</div>
-              )}
-            </div>
-          </div>
-        </>
-      )}
     </section>
   )
 }
@@ -931,7 +978,6 @@ export default function ReelsView() {
 }
 
 function MobileReelsView() {
-  const isDesktop = false
   const scrollerRef = useRef<HTMLDivElement>(null)
   const slideRefs = useRef<Map<number, HTMLElement>>(new Map())
 
@@ -945,7 +991,7 @@ function MobileReelsView() {
   const [category, setCategory] = useState<WireCategory>('all')
   const [muted, setMuted] = useState(true)
   const [activeIndex, setActiveIndex] = useState(0)
-  const [importOpen, setImportOpen] = useState(false)
+  const [optionsOpen, setOptionsOpen] = useState(false)
   const [urlInput, setUrlInput] = useState('')
   const [importError, setImportError] = useState<string | null>(null)
   const [importSuccess, setImportSuccess] = useState(false)
@@ -964,7 +1010,6 @@ function MobileReelsView() {
     return true
   })
 
-  // Track which reel is snapped into view (exact Nexus threshold pattern)
   useEffect(() => {
     const root = scrollerRef.current
     if (!root) return
@@ -988,7 +1033,7 @@ function MobileReelsView() {
     return () => observer.disconnect()
   }, [visible.length, category, activeIndex])
 
-  // Unlock audio synchronously inside click gesture so iOS Safari plays sound immediately
+  // Unlock audio synchronously inside tap gesture for iOS Safari
   function handleToggleMute() {
     const nextMuted = !muted
     setMuted(nextMuted)
@@ -1002,24 +1047,6 @@ function MobileReelsView() {
     }
   }
 
-  function stepReel(dir: 1 | -1) {
-    const el = scrollerRef.current
-    if (!el) return
-    el.scrollBy({ top: dir * el.clientHeight, behavior: 'smooth' })
-  }
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return
-      if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); stepReel(1) }
-      if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); stepReel(-1) }
-      if (e.key === 'm' || e.key === 'M') handleToggleMute()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
-
   async function handleImport(e: React.FormEvent) {
     e.preventDefault()
     if (!urlInput.trim() || importing) return
@@ -1028,14 +1055,14 @@ function MobileReelsView() {
     try {
       const imported = await importTweet(urlInput.trim())
       if (!imported.videoUrl) {
-        setImportError('No video found on that X post — Reels is video-only.')
+        setImportError('No video found on that X post.')
         return
       }
       setUrlInput('')
       setImportSuccess(true)
       setActiveIndex(0)
       scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
-      setTimeout(() => { setImportSuccess(false); setImportOpen(false) }, 1100)
+      setTimeout(() => { setImportSuccess(false); setOptionsOpen(false) }, 900)
     } catch (err: any) {
       setImportError(err?.message ?? 'Could not import that link')
     }
@@ -1044,82 +1071,184 @@ function MobileReelsView() {
   return (
     <div
       style={{
-        height: isDesktop ? 'calc(100dvh - 56px)' : '100%',
+        height: '100%',
         width: '100%',
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'stretch',
         backgroundColor: '#000',
         position: 'relative',
         overflow: 'hidden',
       }}
     >
-      {/* Fullscreen stage on mobile; sleek centered 9:16 Reels viewport on desktop */}
+      {/* Ultra-minimal floating top-right controls (keeps top clean black like screenshot) */}
       <div
         style={{
-          position: 'relative',
-          width: '100%',
-          maxWidth: isDesktop ? 450 : '100%',
-          height: '100%',
-          backgroundColor: '#000',
-          borderLeft: isDesktop ? '1px solid rgba(255,255,255,0.07)' : 'none',
-          borderRight: isDesktop ? '1px solid rgba(255,255,255,0.07)' : 'none',
-          overflow: 'hidden',
+          position: 'absolute',
+          top: 'calc(10px + var(--safe-top))',
+          right: 12,
+          zIndex: 15,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
         }}
       >
-        {/* Floating translucent top bar over video (Nexus style — zero screen space wasted) */}
-        <div
+        <button
+          onClick={handleToggleMute}
+          aria-label={muted ? 'Unmute' : 'Mute'}
           style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            zIndex: 15,
-            paddingTop: isDesktop ? 10 : 'calc(10px + var(--safe-top))',
-            paddingLeft: 10,
-            paddingRight: 10,
-            pointerEvents: 'none',
+            width: 34,
+            height: 34,
+            borderRadius: '50%',
+            background: muted ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.2)',
+            backdropFilter: 'blur(10px)',
+            WebkitBackdropFilter: 'blur(10px)',
+            border: '0.5px solid rgba(255,255,255,0.14)',
+            color: '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
           }}
         >
+          {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+        </button>
+
+        <button
+          onClick={() => { setOptionsOpen(true); setImportError(null) }}
+          aria-label="Filter and import"
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: '50%',
+            background: category !== 'all' ? 'rgba(0, 200, 5, 0.2)' : 'rgba(255,255,255,0.08)',
+            backdropFilter: 'blur(10px)',
+            WebkitBackdropFilter: 'blur(10px)',
+            border: category !== 'all' ? '0.5px solid rgba(0, 200, 5, 0.45)' : '0.5px solid rgba(255,255,255,0.14)',
+            color: category !== 'all' ? YUSO_GREEN : '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          <SlidersHorizontal size={15} />
+        </button>
+      </div>
+
+      {/* Fullscreen vertical snap-scroll container */}
+      {loading && visible.length === 0 ? (
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#000' }}>
+          <div className="spin" style={{ width: 28, height: 28, border: '2px solid rgba(255,255,255,0.15)', borderTopColor: '#fff', borderRadius: '50%' }} />
+        </div>
+      ) : visible.length === 0 ? (
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 32, color: 'rgba(255,255,255,0.4)', fontSize: 14, textAlign: 'center' }}>
+          No Jupiter-matched video reels in this category yet.
+        </div>
+      ) : (
+        <div
+          ref={scrollerRef}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            overflowY: 'auto',
+            backgroundColor: '#000',
+            scrollSnapType: 'y mandatory',
+            overscrollBehavior: 'none',
+            WebkitOverflowScrolling: 'touch',
+            transform: 'translateZ(0)',
+            WebkitTransform: 'translateZ(0)',
+            backfaceVisibility: 'hidden',
+            contain: 'layout paint size',
+            scrollbarWidth: 'none',
+          }}
+        >
+          {visible.map((tweet, idx) => {
+            const inWindow = idx >= activeIndex - 2 && idx <= activeIndex + 3
+            if (!inWindow) {
+              return (
+                <section
+                  key={tweet.tweetId}
+                  ref={(el) => {
+                    if (el) slideRefs.current.set(idx, el)
+                    else slideRefs.current.delete(idx)
+                  }}
+                  data-reel-index={idx}
+                  style={{
+                    height: '100%',
+                    minHeight: '100%',
+                    flexShrink: 0,
+                    backgroundColor: '#000',
+                    scrollSnapAlign: 'start',
+                    scrollSnapStop: 'always',
+                    contain: 'layout paint size',
+                  }}
+                />
+              )
+            }
+            return (
+              <ReelSlide
+                key={tweet.tweetId}
+                tweet={tweet}
+                index={idx}
+                isActive={idx === activeIndex}
+                shouldPreload={idx === activeIndex + 1 || idx === activeIndex + 2}
+                muted={muted}
+                registerRef={(el) => {
+                  if (el) slideRefs.current.set(idx, el)
+                  else slideRefs.current.delete(idx)
+                }}
+              />
+            )
+          })}
+        </div>
+      )}
+
+      {/* Nexus-style options bottom sheet: Category filter + Import X + Refresh */}
+      {optionsOpen && (
+        <>
+          <div
+            onClick={() => setOptionsOpen(false)}
+            style={{ position: 'absolute', inset: 0, zIndex: 40, background: 'rgba(0,0,0,0.6)' }}
+          />
           <div
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              pointerEvents: 'auto',
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 41,
+              background: '#111114',
+              borderTop: '0.5px solid rgba(255,255,255,0.1)',
+              borderRadius: '22px 22px 0 0',
+              padding: '10px 16px 22px',
             }}
           >
-            {/* Scrollable category pills */}
-            <div
-              style={{
-                flex: 1,
-                minWidth: 0,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 5,
-                overflowX: 'auto',
-                scrollbarWidth: 'none',
-                paddingRight: 4,
-              }}
-            >
+            <div style={{ width: 36, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.16)', margin: '0 auto 14px' }} />
+
+            {/* Category pills */}
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.55)', marginBottom: 10 }}>
+              Category
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
               {CATEGORIES.map((c) => {
                 const on = category === c.id
                 return (
                   <button
                     key={c.id}
-                    onClick={() => { setCategory(c.id); setActiveIndex(0); scrollerRef.current?.scrollTo({ top: 0 }) }}
+                    onClick={() => {
+                      setCategory(c.id)
+                      setActiveIndex(0)
+                      scrollerRef.current?.scrollTo({ top: 0 })
+                      setOptionsOpen(false)
+                    }}
                     style={{
-                      background: on ? '#fff' : 'rgba(0,0,0,0.45)',
-                      backdropFilter: 'blur(10px)',
-                      WebkitBackdropFilter: 'blur(10px)',
-                      border: on ? '1px solid #fff' : '0.5px solid rgba(255,255,255,0.16)',
+                      padding: '7px 14px',
                       borderRadius: 999,
-                      padding: '5px 11px',
-                      fontSize: 12,
+                      border: 'none',
+                      fontSize: 13,
                       fontWeight: on ? 700 : 500,
-                      color: on ? '#000' : 'rgba(255,255,255,0.85)',
+                      background: on ? '#fff' : 'rgba(255,255,255,0.08)',
+                      color: on ? '#000' : 'rgba(255,255,255,0.75)',
                       cursor: 'pointer',
-                      flexShrink: 0,
+                      fontFamily: 'inherit',
                     }}
                   >
                     {c.label}
@@ -1128,255 +1257,74 @@ function MobileReelsView() {
               })}
             </div>
 
-            {/* Compact right-side glass controls: Sound, Matched, Import, Refresh */}
-            <button
-              onClick={handleToggleMute}
-              title={muted ? 'Unmute (M)' : 'Mute (M)'}
-              aria-label={muted ? 'Unmute' : 'Mute'}
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: '50%',
-                background: muted ? 'rgba(0,0,0,0.52)' : 'rgba(255,255,255,0.2)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
-                border: '0.5px solid rgba(255,255,255,0.2)',
-                color: '#fff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
-            >
-              {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-            </button>
-
-            <button
-              onClick={() => { setImportOpen((v) => !v); setImportError(null) }}
-              title="Import X video URL"
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: '50%',
-                background: importOpen ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.52)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
-                border: '0.5px solid rgba(255,255,255,0.18)',
-                color: '#fff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
-            >
-              <Link2 size={14} />
-            </button>
-
-            <button
-              onClick={() => load(true)}
-              title="Refresh video reels"
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: '50%',
-                background: 'rgba(0,0,0,0.52)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
-                border: '0.5px solid rgba(255,255,255,0.18)',
-                color: '#fff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
-            >
-              <RefreshCw size={14} className={refreshing ? 'spin' : undefined} />
-            </button>
-          </div>
-
-          {/* Slide-down X video importer */}
-          {importOpen && (
-            <form
-              onSubmit={handleImport}
-              style={{
-                marginTop: 8,
-                padding: 8,
-                borderRadius: 14,
-                background: 'rgba(12,12,15,0.92)',
-                backdropFilter: 'blur(14px)',
-                WebkitBackdropFilter: 'blur(14px)',
-                border: '0.5px solid rgba(255,255,255,0.16)',
-                pointerEvents: 'auto',
-              }}
-            >
-              <div style={{ display: 'flex', gap: 6 }}>
+            {/* Import X video */}
+            <form onSubmit={handleImport} style={{ marginBottom: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.55)', marginBottom: 8 }}>
+                Import X video
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
                 <input
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="Paste x.com/user/status/... video link"
+                  placeholder="https://x.com/user/status/..."
                   style={{
                     flex: 1,
-                    backgroundColor: 'rgba(255,255,255,0.07)',
+                    background: 'rgba(255,255,255,0.07)',
                     border: 'none',
-                    borderRadius: 10,
-                    padding: '8px 10px',
-                    fontSize: 13,
+                    borderRadius: 12,
+                    padding: '10px 12px',
+                    fontSize: 13.5,
                     color: '#fff',
-                    outline: 'none',
                   }}
-                  autoFocus
                 />
                 <button
                   type="submit"
                   disabled={!urlInput.trim() || importing}
                   style={{
-                    background: urlInput.trim() ? '#fff' : '#26262C',
-                    color: urlInput.trim() ? '#000' : '#8E8E93',
+                    padding: '0 16px',
+                    borderRadius: 12,
                     border: 'none',
-                    borderRadius: 10,
-                    padding: '0 13px',
-                    fontSize: 12.5,
+                    background: urlInput.trim() ? '#fff' : 'rgba(255,255,255,0.08)',
+                    color: urlInput.trim() ? '#000' : 'rgba(255,255,255,0.35)',
+                    fontSize: 13,
                     fontWeight: 700,
                     cursor: urlInput.trim() ? 'pointer' : 'not-allowed',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: 4,
+                    gap: 5,
                   }}
                 >
-                  {importSuccess ? <Check size={14} /> : importing ? 'Adding…' : 'Add'}
+                  {importSuccess ? <Check size={14} /> : importing ? 'Adding…' : <><Link2 size={13} /> Add</>}
                 </button>
               </div>
-              {importError && <div style={{ marginTop: 5, fontSize: 12, color: '#ef4444' }}>{importError}</div>}
+              {importError && <div style={{ marginTop: 6, fontSize: 12, color: YUSO_RED }}>{importError}</div>}
             </form>
-          )}
-        </div>
 
-        {/* Snap-scroll fullscreen container (exact Nexus GPU-accelerated physics) */}
-        {loading && visible.length === 0 ? (
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#000' }}>
-            <div className="spin" style={{ width: 28, height: 28, border: '2px solid rgba(255,255,255,0.15)', borderTopColor: '#fff', borderRadius: '50%' }} />
+            {/* Refresh button */}
+            <button
+              onClick={() => { load(true); setOptionsOpen(false) }}
+              style={{
+                width: '100%',
+                padding: '12px 0',
+                borderRadius: 12,
+                background: 'rgba(255,255,255,0.06)',
+                border: 'none',
+                color: '#fff',
+                fontSize: 13.5,
+                fontWeight: 600,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+              }}
+            >
+              <RefreshCw size={14} className={refreshing ? 'spin' : undefined} />
+              Refresh feed
+            </button>
           </div>
-        ) : visible.length === 0 ? (
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 32, color: 'rgba(255,255,255,0.45)', fontSize: 14, textAlign: 'center' }}>
-            No Jupiter-matched video reels in this category yet. Try All or paste an X video link above.
-          </div>
-        ) : (
-          <div
-            ref={scrollerRef}
-            style={{
-              position: 'absolute',
-              inset: 0,
-              overflowY: 'auto',
-              backgroundColor: '#000',
-              scrollSnapType: 'y mandatory',
-              overscrollBehavior: 'none',
-              WebkitOverflowScrolling: 'touch',
-              transform: 'translateZ(0)',
-              WebkitTransform: 'translateZ(0)',
-              backfaceVisibility: 'hidden',
-              contain: 'layout paint size',
-              scrollbarWidth: 'none',
-            }}
-          >
-            {visible.map((tweet, idx) => {
-              // Windowed slide mounting (ported from Nexus MonitorClient)
-              const inWindow = idx >= activeIndex - 2 && idx <= activeIndex + 3
-              if (!inWindow) {
-                return (
-                  <section
-                    key={tweet.tweetId}
-                    ref={(el) => {
-                      if (el) slideRefs.current.set(idx, el)
-                      else slideRefs.current.delete(idx)
-                    }}
-                    data-reel-index={idx}
-                    style={{
-                      height: '100%',
-                      minHeight: '100%',
-                      flexShrink: 0,
-                      backgroundColor: '#000',
-                      scrollSnapAlign: 'start',
-                      scrollSnapStop: 'always',
-                      contain: 'layout paint size',
-                    }}
-                  />
-                )
-              }
-              return (
-                <ReelSlide
-                  key={tweet.tweetId}
-                  tweet={tweet}
-                  index={idx}
-                  total={visible.length}
-                  isDesktop={isDesktop}
-                  isActive={idx === activeIndex}
-                  shouldPreload={idx === activeIndex + 1 || idx === activeIndex + 2}
-                  muted={muted}
-                  registerRef={(el) => {
-                    if (el) slideRefs.current.set(idx, el)
-                    else slideRefs.current.delete(idx)
-                  }}
-                />
-              )
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Desktop up/down reel nav controls outside the 9:16 phone stage */}
-      {isDesktop && visible.length > 1 && (
-        <div
-          style={{
-            position: 'absolute',
-            right: 20,
-            top: '50%',
-            transform: 'translateY(-50%)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-            zIndex: 10,
-          }}
-        >
-          <button
-            onClick={() => stepReel(-1)}
-            aria-label="Previous reel"
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: '50%',
-              backgroundColor: '#141418',
-              border: '1px solid rgba(255,255,255,0.1)',
-              color: '#EDEDF0',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <ChevronUp size={18} />
-          </button>
-          <button
-            onClick={() => stepReel(1)}
-            aria-label="Next reel"
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: '50%',
-              backgroundColor: '#141418',
-              border: '1px solid rgba(255,255,255,0.1)',
-              color: '#EDEDF0',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <ChevronDown size={18} />
-          </button>
-        </div>
+        </>
       )}
     </div>
   )
