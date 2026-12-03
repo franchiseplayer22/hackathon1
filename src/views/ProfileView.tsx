@@ -1,31 +1,42 @@
-import { useEffect } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePrivy } from '@privy-io/react-auth'
-import { Settings, LogOut, User } from 'lucide-react'
+import { LogOut, User } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useFeedStore } from '@/stores/useFeedStore'
-import { useTradingStore } from '@/stores/useTradingStore'
+import { usePositionStore } from '@/stores/usePositionStore'
+import { useVoteStore } from '@/stores/useVoteStore'
 import { computeUserTier, formatTierPnl } from '@/lib/tiers'
 import { TierUsername, TierIcon } from '@/components/TierBadge'
 import PostCard from '@/components/PostCard'
 
+type ProfileTab = 'posts' | 'likes'
+
 export default function ProfileView() {
   const navigate = useNavigate()
   const { logout, authenticated } = usePrivy()
+  const [tab, setTab] = useState<ProfileTab>('posts')
+
   const username = useAuthStore((s) => s.username)
   const profile = useAuthStore((s) => s.profile)
   const clear = useAuthStore((s) => s.clear)
   const posts = useFeedStore((s) => s.posts)
-  const livePositions = useTradingStore((s) => s.livePositions)
-  const closedPositions = useTradingStore((s) => s.closedPositions)
+  const positions = usePositionStore((s) => s.positions)
+  const predPositions = usePositionStore((s) => s.predPositions)
+  const getLikesByUser = useVoteStore((s) => s.getLikesByUser)
 
-  const myPosts = posts.filter((p) => !p.replyTo && p.posterId?.toLowerCase() === username?.toLowerCase())
+  const myPosts = posts
+    .filter((p) => !p.replyTo && p.posterId?.toLowerCase() === username?.toLowerCase())
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
 
-  const netPnl = livePositions.reduce((s, p) => s + (p.cashPnl || 0), 0)
-    + closedPositions.reduce((s, p) => s + (p.realizedPnl ?? p.cashPnl ?? 0), 0)
-  const tierStats = { netPnl, resolvedCount: closedPositions.length }
+  const myLikes = username ? getLikesByUser(username) : []
+
+  const netPnl =
+    positions.reduce((s, p) => s + (p.pnlUsd || 0), 0) +
+    predPositions.reduce((s, p) => s + (p.pnlUsd || 0), 0)
+  const resolvedCount = predPositions.filter((p) => p.claimed || p.claimable).length
+  const tierStats = { netPnl, resolvedCount }
   const tier = computeUserTier(tierStats)
 
   async function handleLogout() {
@@ -41,8 +52,10 @@ export default function ProfileView() {
           <User size={28} color={C.secondary} />
         </div>
         <div style={{ color: '#fff', fontSize: 18, fontWeight: 600 }}>Sign in to yuso</div>
-        <div style={{ color: C.secondary, fontSize: 14, textAlign: 'center' }}>Track your predictions, flex your PnL, and join the conversation.</div>
-        <button onClick={() => navigate('/login')} style={{ background: '#fff', border: 'none', borderRadius: 24, padding: '12px 32px', fontSize: 15, fontWeight: 600, cursor: 'pointer', marginTop: 8 }}>
+        <div style={{ color: C.secondary, fontSize: 14, textAlign: 'center' }}>
+          No followers, no clout. Earn your tier on Solana mainnet.
+        </div>
+        <button onClick={() => navigate('/login')} style={{ background: '#fff', color: '#000', border: 'none', borderRadius: 24, padding: '12px 32px', fontSize: 15, fontWeight: 600, cursor: 'pointer', marginTop: 8 }}>
           Sign in
         </button>
       </div>
@@ -92,34 +105,76 @@ export default function ProfileView() {
           <div style={{ fontSize: 13.5, color: C.secondary, marginBottom: 10, lineHeight: '18px' }}>{profile.bio}</div>
         )}
 
-        {/* Tier stats */}
-        <div style={{ display: 'flex', gap: 16, marginBottom: 16 }}>
-          <div style={{ textAlign: 'center' }}>
+        {/* On-chain credibility stats (zero follower counts) */}
+        <div style={{ display: 'flex', gap: 20, marginTop: 8 }}>
+          <div>
             <div style={{ fontSize: 16, fontWeight: 700, color: netPnl >= 0 ? '#00C805' : '#EB2E2B' }}>{formatTierPnl(netPnl)}</div>
-            <div style={{ fontSize: 11.5, color: C.secondary }}>Net PnL</div>
+            <div style={{ fontSize: 11.5, color: C.secondary }}>On-Chain PnL</div>
           </div>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>{closedPositions.length}</div>
-            <div style={{ fontSize: 11.5, color: C.secondary }}>Resolved</div>
+          <div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>{positions.length + predPositions.length}</div>
+            <div style={{ fontSize: 11.5, color: C.secondary }}>Positions</div>
           </div>
-          <div style={{ textAlign: 'center' }}>
+          <div>
             <div style={{ fontSize: 16, fontWeight: 700, color: tier.color }}>{tier.label}</div>
             <div style={{ fontSize: 11.5, color: C.secondary }}>Tier</div>
           </div>
         </div>
       </div>
 
-      {/* My posts */}
-      <div style={{ borderTop: `1px solid ${C.divider}` }}>
-        <div style={{ padding: '10px 16px', borderBottom: `1px solid ${C.divider}` }}>
-          <span style={{ fontSize: 14, fontWeight: 600, color: '#fff' }}>Posts</span>
-        </div>
-        {myPosts.length === 0 ? (
-          <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>No posts yet.</div>
+      {/* Posts | Likes tabs */}
+      <div style={{ display: 'flex', borderTop: `1px solid ${C.divider}`, borderBottom: `1px solid ${C.divider}` }}>
+        {(['posts', 'likes'] as ProfileTab[]).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            style={{
+              flex: 1, background: 'none', border: 'none', cursor: 'pointer',
+              padding: '10px 0', fontSize: 14,
+              fontWeight: tab === t ? 600 : 400,
+              color: tab === t ? '#fff' : C.secondary,
+              borderBottom: tab === t ? '2px solid #fff' : '2px solid transparent',
+              textTransform: 'capitalize',
+            }}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'posts' ? (
+        myPosts.length === 0 ? (
+          <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>No calls posted yet.</div>
         ) : (
           myPosts.map((post) => <PostCard key={post.no} post={post} showMarket />)
-        )}
-      </div>
+        )
+      ) : myLikes.length === 0 ? (
+        <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>
+          No public likes yet. Dislikes stay anonymous.
+        </div>
+      ) : (
+        myLikes.map((like) => {
+          const postNo = Number(like.postKey.replace('post:', ''))
+          const post = posts.find((p) => p.no === postNo)
+          return (
+            <div key={like.postKey} style={{ borderBottom: `1px solid ${C.divider}` }}>
+              <div style={{ padding: '10px 14px 2px', fontSize: 11.5, color: '#8E8E93' }}>
+                liked · {like.positionLabel ?? 'holds open position'}
+              </div>
+              {post ? (
+                <PostCard post={post} showMarket />
+              ) : (
+                <div
+                  onClick={() => navigate(`/post/${postNo}`)}
+                  style={{ padding: '8px 14px 12px', fontSize: 13, color: '#fff', cursor: 'pointer' }}
+                >
+                  View post #{postNo}
+                </div>
+              )}
+            </div>
+          )
+        })
+      )}
     </div>
   )
 }

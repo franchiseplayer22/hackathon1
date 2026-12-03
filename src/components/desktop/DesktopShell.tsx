@@ -167,9 +167,9 @@ export default function DesktopShell() {
           </div>
 
           <div className="side-card" style={{ padding: '14px 16px' }}>
-            <div style={{ color: '#E7E9EA', fontSize: 15, fontWeight: 700 }}>No position, no post</div>
+            <div style={{ color: '#E7E9EA', fontSize: 15, fontWeight: 700 }}>No position, no clout</div>
             <div style={{ fontSize: 13, color: '#71767B', marginTop: 4, lineHeight: '18px' }}>
-              Every post is backed by at least ${MIN_POSITION_USD} in live Jupiter perps or prediction bets.
+              Every post and vote requires ${MIN_POSITION_USD}+ in live Jupiter perps or prediction bets.
             </div>
           </div>
         </aside>

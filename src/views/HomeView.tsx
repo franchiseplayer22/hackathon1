@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect } from 'react'
+import { Fragment, useState, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ChevronDown, Plus, Hash } from 'lucide-react'
 import { C } from '@/constants/tokens'
@@ -7,6 +7,7 @@ import PostCard from '@/components/PostCard'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { useVoteStore } from '@/stores/useVoteStore'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { useFollowStore } from '@/stores/useFollowStore'
 import { rankAndFilterPosts } from '@/lib/ranking'
 import { postHasPosition } from '@/lib/postGate'
 import { useIsDesktop } from '@/lib/useIsDesktop'
@@ -39,17 +40,34 @@ export default function HomeView() {
   const downvotes = useVoteStore((s) => s.downvotes)
   const loadVotes = useVoteStore((s) => s.loadVotes)
   const username = useAuthStore((s) => s.username)
+  const followingMap = useFollowStore((s) => s.followingMap)
 
   useEffect(() => { load({ sort: 'hot', holdersOnly: false }) }, [])
 
   useEffect(() => {
     const keys = posts.map((p) => `post:${p.no}`)
     if (keys.length) loadVotes(keys, username)
-  }, [posts.length])
+  }, [posts.length, username])
+
+  const trackedHandles = useMemo(() => {
+    if (!username) return new Set<string>()
+    const prefix = `${username.trim().toLowerCase()}::`
+    const out = new Set<string>()
+    for (const [key, isFollowing] of Object.entries(followingMap)) {
+      if (isFollowing && key.startsWith(prefix)) out.add(key.slice(prefix.length))
+    }
+    return out
+  }, [followingMap, username])
 
   // No position, no post: only position-backed posts reach the feed.
-  const boardPosts = posts.filter((p) =>
-    !p.replyTo && postHasPosition(p) && (channel.kind !== 'board' || p.threadSlug === channel.slug))
+  const boardPosts = posts.filter((p) => {
+    if (p.replyTo || !postHasPosition(p)) return false
+    if (channel.kind === 'board') return p.threadSlug === channel.slug
+    if (channel.kind === 'feed' && channel.id === 'tracked') {
+      return trackedHandles.has((p.posterId ?? '').trim().toLowerCase())
+    }
+    return true
+  })
 
   const ranked = rankAndFilterPosts(boardPosts, { upvotes, downvotes }, { sort: 'hot', holdersOnly: false })
 
@@ -165,9 +183,9 @@ export default function HomeView() {
         <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}>
           <div className="spin" style={{ width: 24, height: 24, border: `2px solid ${C.divider}`, borderTopColor: '#fff', borderRadius: '50%' }} />
         </div>
-      ) : channel.kind === 'feed' && channel.id === 'tracked' ? (
+      ) : channel.kind === 'feed' && channel.id === 'tracked' && ranked.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center', color: C.secondary, fontSize: 14 }}>
-          Follow people to see their calls here.
+          Track traders from their profile to see their calls here.
         </div>
       ) : ranked.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center', color: C.secondary, fontSize: 14 }}>No posts yet.</div>
@@ -184,6 +202,34 @@ export default function HomeView() {
             </Fragment>
           ))}
         </div>
+      )}
+
+      {/* Mobile compose trigger (desktop uses the header Create button) */}
+      {!isDesktop && (
+        <button
+          onClick={() => showComposer(channel.kind === 'board' ? channel.slug : 'crypto')}
+          className="pressable"
+          aria-label="New call"
+          style={{
+            position: 'fixed',
+            bottom: 'calc(84px + var(--safe-bottom))',
+            right: 'max(18px, calc(50% - 215px + 18px))',
+            width: 48,
+            height: 48,
+            borderRadius: '50%',
+            backgroundColor: '#FFFFFF',
+            color: '#000000',
+            border: 'none',
+            boxShadow: '0 4px 16px rgba(0,0,0,0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            zIndex: 18,
+          }}
+        >
+          <Plus size={22} strokeWidth={2.5} color="#000" />
+        </button>
       )}
     </div>
   )

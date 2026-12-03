@@ -7,27 +7,31 @@ import { TierUsername, TierIcon } from '@/components/TierBadge'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { useFollowStore } from '@/stores/useFollowStore'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { useVoteStore } from '@/stores/useVoteStore'
 import { findUserByUsername } from '@/lib/auth'
 import { computeUserTier, formatTierPnl } from '@/lib/tiers'
 import type { ProfileMeta } from '@/lib/auth'
 
+type ProfileTab = 'posts' | 'likes'
+
 export default function PublicProfileView() {
   const { username: targetUser } = useParams<{ username: string }>()
   const navigate = useNavigate()
+  const [tab, setTab] = useState<ProfileTab>('posts')
+
   const myUsername = useAuthStore((s) => s.username)
   const posts = useFeedStore((s) => s.posts)
   const userTierStats = useFeedStore((s) => s.userTierStats)
-  const followerCounts = useFollowStore((s) => s.followerCounts)
-  const followingCounts = useFollowStore((s) => s.followingCounts)
   const followingMap = useFollowStore((s) => s.followingMap)
   const loadProfileFollows = useFollowStore((s) => s.loadProfileFollows)
   const toggleFollow = useFollowStore((s) => s.toggleFollow)
+  const getLikesByUser = useVoteStore((s) => s.getLikesByUser)
   const [profile, setProfile] = useState<ProfileMeta | null>(null)
   const [loading, setLoading] = useState(true)
 
   const targetKey = (targetUser ?? '').toLowerCase()
   const pairKey = `${(myUsername ?? '').toLowerCase()}::${targetKey}`
-  const isFollowing = followingMap[pairKey] ?? false
+  const isTracking = followingMap[pairKey] ?? false
   const tierStats = userTierStats[targetKey]
   const tier = computeUserTier(tierStats)
 
@@ -49,18 +53,20 @@ export default function PublicProfileView() {
       .catch(() => {})
       .finally(() => setLoading(false))
     loadProfileFollows(targetUser, myUsername)
-  }, [targetUser])
+  }, [targetUser, myUsername])
 
   const userPosts = posts
     .filter((p) => !p.replyTo && p.posterId?.toLowerCase() === targetKey)
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+
+  const userLikes = targetUser ? getLikesByUser(targetUser) : []
 
   return (
     <div style={{ minHeight: '100%', backgroundColor: C.screen }}>
       <div style={{ position: 'sticky', top: 0, zIndex: 10, backgroundColor: C.header, paddingTop: 'var(--safe-top)', borderBottom: `1px solid ${C.divider}` }}>
         <div style={{ display: 'flex', alignItems: 'center', padding: '10px 16px', gap: 12 }}>
           <button onClick={() => navigate(-1)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}>
-            <ArrowLeft size={22} color='#fff' />
+            <ArrowLeft size={22} color="#fff" />
           </button>
           <span style={{ fontSize: 17, fontWeight: 600, color: '#fff' }}>@{targetUser}</span>
         </div>
@@ -85,9 +91,9 @@ export default function PublicProfileView() {
             <button
               onClick={() => toggleFollow(myUsername, targetUser!)}
               style={{
-                background: isFollowing ? 'transparent' : '#fff',
-                color: isFollowing ? '#fff' : '#000',
-                border: isFollowing ? `1px solid ${C.divider}` : 'none',
+                background: isTracking ? 'transparent' : '#fff',
+                color: isTracking ? '#fff' : '#000',
+                border: isTracking ? `1px solid ${C.divider}` : 'none',
                 borderRadius: 20,
                 padding: '7px 18px',
                 fontSize: 13.5,
@@ -95,7 +101,7 @@ export default function PublicProfileView() {
                 cursor: 'pointer',
               }}
             >
-              {isFollowing ? 'Following' : 'Follow'}
+              {isTracking ? 'Tracking' : 'Track'}
             </button>
           )}
         </div>
@@ -112,34 +118,49 @@ export default function PublicProfileView() {
           <div style={{ fontSize: 13.5, color: C.secondary, lineHeight: '18px', marginBottom: 10 }}>{profile.bio}</div>
         )}
 
-        {/* Stats row */}
-        <div style={{ display: 'flex', gap: 20, marginBottom: 4 }}>
-          {followerCounts[targetKey] != null && (
-            <div>
-              <span style={{ fontSize: 14, fontWeight: 700, color: '#fff' }}>{followerCounts[targetKey]}</span>
-              <span style={{ fontSize: 13, color: C.secondary }}> followers</span>
-            </div>
-          )}
-          {followingCounts[targetKey] != null && (
-            <div>
-              <span style={{ fontSize: 14, fontWeight: 700, color: '#fff' }}>{followingCounts[targetKey]}</span>
-              <span style={{ fontSize: 13, color: C.secondary }}> following</span>
-            </div>
-          )}
+        {/* Credibility stats only — zero follower counts */}
+        <div style={{ display: 'flex', gap: 20, marginTop: 6, marginBottom: 4 }}>
           {tierStats && (
             <div>
-              <span style={{ fontSize: 14, fontWeight: 700, color: tierStats.netPnl >= 0 ? '#00C805' : '#EB2E2B' }}>{formatTierPnl(tierStats.netPnl)}</span>
+              <span style={{ fontSize: 14, fontWeight: 700, color: tierStats.netPnl >= 0 ? '#00C805' : '#EB2E2B' }}>
+                {formatTierPnl(tierStats.netPnl)}
+              </span>
               <span style={{ fontSize: 13, color: C.secondary }}> PnL</span>
             </div>
           )}
+          <div>
+            <span style={{ fontSize: 14, fontWeight: 700, color: tier.color }}>{tier.label}</span>
+            <span style={{ fontSize: 13, color: C.secondary }}> tier</span>
+          </div>
+          <div>
+            <span style={{ fontSize: 14, fontWeight: 700, color: '#fff' }}>{userPosts.length}</span>
+            <span style={{ fontSize: 13, color: C.secondary }}> calls</span>
+          </div>
         </div>
       </div>
 
-      <div style={{ borderTop: `1px solid ${C.divider}` }}>
-        <div style={{ padding: '10px 16px', borderBottom: `1px solid ${C.divider}` }}>
-          <span style={{ fontSize: 14, fontWeight: 600, color: '#fff' }}>Posts</span>
-        </div>
-        {loading ? (
+      {/* Posts | Likes tabs */}
+      <div style={{ display: 'flex', borderTop: `1px solid ${C.divider}`, borderBottom: `1px solid ${C.divider}` }}>
+        {(['posts', 'likes'] as ProfileTab[]).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            style={{
+              flex: 1, background: 'none', border: 'none', cursor: 'pointer',
+              padding: '10px 0', fontSize: 14,
+              fontWeight: tab === t ? 600 : 400,
+              color: tab === t ? '#fff' : C.secondary,
+              borderBottom: tab === t ? '2px solid #fff' : '2px solid transparent',
+              textTransform: 'capitalize',
+            }}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'posts' ? (
+        loading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: 32 }}>
             <div className="spin" style={{ width: 20, height: 20, border: `2px solid ${C.divider}`, borderTopColor: '#fff', borderRadius: '50%' }} />
           </div>
@@ -147,8 +168,34 @@ export default function PublicProfileView() {
           <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>No posts yet.</div>
         ) : (
           userPosts.map((post) => <PostCard key={post.no} post={post} showMarket />)
-        )}
-      </div>
+        )
+      ) : userLikes.length === 0 ? (
+        <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>
+          No public likes yet.
+        </div>
+      ) : (
+        userLikes.map((like) => {
+          const postNo = Number(like.postKey.replace('post:', ''))
+          const post = posts.find((p) => p.no === postNo)
+          return (
+            <div key={like.postKey} style={{ borderBottom: `1px solid ${C.divider}` }}>
+              <div style={{ padding: '10px 14px 2px', fontSize: 11.5, color: '#8E8E93' }}>
+                liked · {like.positionLabel ?? 'holds open position'}
+              </div>
+              {post ? (
+                <PostCard post={post} showMarket />
+              ) : (
+                <div
+                  onClick={() => navigate(`/post/${postNo}`)}
+                  style={{ padding: '8px 14px 12px', fontSize: 13, color: '#fff', cursor: 'pointer' }}
+                >
+                  View post #{postNo}
+                </div>
+              )}
+            </div>
+          )
+        })
+      )}
     </div>
   )
 }

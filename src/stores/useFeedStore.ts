@@ -601,13 +601,21 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       ],
     })
     try {
-      const { data } = await supabase.from('posts').insert({
+      const baseReply = {
         thread_slug: reply.threadSlug,
         poster_id:   reply.posterId,
         body:        reply.body,
         image_url:   reply.imageUrl ?? null,
         reply_to:    parentNo,
+      }
+      let { data, error } = await supabase.from('posts').insert({
+        ...baseReply,
+        has_position: Boolean(reply.hasPosition || reply.jupPosition || reply.predPosition),
       }).select('no').single()
+      if (error) {
+        const retry = await supabase.from('posts').insert(baseReply).select('no').single()
+        data = retry.data
+      }
       if (data) {
         set({
           pendingReplies: {

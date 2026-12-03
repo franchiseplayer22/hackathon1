@@ -42,16 +42,16 @@ export default function LoginView() {
           yuso
         </div>
         <div style={{ fontSize: 15, color: C.secondary, letterSpacing: 0.1 }}>
-          the prediction market forum
+          no followers, no clout. every take starts equal.
         </div>
       </div>
 
       {/* Taglines */}
       <div style={{ marginBottom: 48, display: 'flex', flexDirection: 'column', gap: 10, width: '100%', maxWidth: 300 }}>
         {[
-          ['🔥', 'Hot takes with receipts'],
-          ['📈', 'Post your positions, flex your PnL'],
-          ['⚡', 'Trade directly in the feed'],
+          ['🔥', 'Every take backed by a live position'],
+          ['📈', 'Perps & prediction markets via Jupiter'],
+          ['⚡', 'Zero-follower accounts can top the feed'],
         ].map(([icon, text]) => (
           <div key={text} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{ fontSize: 18 }}>{icon}</span>

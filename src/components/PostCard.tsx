@@ -1,5 +1,6 @@
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Share2, User } from 'lucide-react'
+import { Share2, User, ExternalLink } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import type { Post, ForumThread } from '@/constants/models'
 import BodyText from './BodyText'
@@ -7,17 +8,26 @@ import MarketEmbed, { outcomeColors } from './MarketEmbed'
 import { fmtCents, predCallStats } from '@/lib/jupPredict'
 import { fmtPortfolio } from '@/lib/portfolio'
 import { usePortfolioStore, usePortfolioUsd } from '@/stores/usePortfolioStore'
-import { useEffect } from 'react'
 import VoteArrow, { CommentIcon } from './VoteArrow'
 import { TierUsername } from './TierBadge'
+import LikersDrawer from './LikersDrawer'
 import { useVoteStore } from '@/stores/useVoteStore'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useFeedStore } from '@/stores/useFeedStore'
-import { useTradingStore } from '@/stores/useTradingStore'
-import { computeUserTier } from '@/lib/tiers'
+import { usePositionStore } from '@/stores/usePositionStore'
+import { computeUserTier, type TraderTierId } from '@/lib/tiers'
 import { resolveHandle } from '@/lib/handles'
 import { isJupCoin } from '@/lib/jupPerps'
 import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
+
+const JUP_PERPS_PROGRAM_ID = 'PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu'
+
+const CONSENSUS_TIER_PRIORITY: Array<{ id: TraderTierId; singular: string; plural: string }> = [
+  { id: 'plat',      singular: 'Legend', plural: 'Legends' },
+  { id: 'sovereign', singular: 'Caller', plural: 'Callers' },
+  { id: 'oracle',    singular: 'Mover',  plural: 'Movers' },
+  { id: 'sharp',     singular: 'NM',     plural: 'NMs' },
+]
 
 const UP_COLOR   = '#FF4500'
 const DOWN_COLOR = '#7193FF'
@@ -122,9 +132,21 @@ function JupPerpEmbed({ hl, cardVariant }: { hl: NonNullable<Post['jupPosition']
           }
         </div>
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span style={{ fontSize: 11, color: '#686870', fontWeight: 500 }}>
-            perps · {hl.leverage}× · {hl.isOpen ? 'Unrealized' : 'Realized'}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 11, color: '#686870', fontWeight: 500 }}>
+              perps · {hl.leverage}× · {hl.isOpen ? 'Unrealized' : 'Realized'}
+            </span>
+            <a
+              href={`https://solscan.io/account/${hl.positionPubkey || JUP_PERPS_PROGRAM_ID}`}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 10.5, color: '#7C7C88', textDecoration: 'none' }}
+              title="Verify on Solscan"
+            >
+              Solscan <ExternalLink size={9.5} />
+            </a>
+          </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <span style={{ fontSize: 14, fontWeight: 600, color: '#EDEDF0', letterSpacing: -0.1 }}>{hl.coin}-PERP</span>
             <span style={{ fontSize: 14, color: '#585860', fontWeight: 500 }}>·</span>
@@ -183,28 +205,55 @@ export default function PostCard({ post, thread, showMarket = true, onSelectBoar
 
 function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant }: Props & { marketVariant: MarketVariant }) {
   const navigate = useNavigate()
+  const [likersOpen, setLikersOpen] = useState(false)
+  const [voteGateMsg, setVoteGateMsg] = useState<string | null>(null)
   const username = useAuthStore((s) => s.username)
   const myAvatarUrl = useAuthStore((s) => s.profile.avatarUrl)
-  const livePositions = useTradingStore((s) => s.livePositions)
-  const closedPositions = useTradingStore((s) => s.closedPositions)
+  const myPerpPositions = usePositionStore((s) => s.positions)
+  const myPredPositions = usePositionStore((s) => s.predPositions)
   const posterKey = (post.posterId ?? '').trim().toLowerCase()
   const isMyPost = Boolean(username && username.trim().toLowerCase() === posterKey)
   const cachedAvatar = useFeedStore((s) => s.avatarByUser[posterKey])
-  const cachedTierStats = useFeedStore((s) => s.userTierStats[posterKey])
+  const allTierStats = useFeedStore((s) => s.userTierStats)
+  const cachedTierStats = allTierStats[posterKey]
   const avatarUrl = isMyPost && myAvatarUrl ? myAvatarUrl : cachedAvatar
 
-  const tierStats = isMyPost && (livePositions.length > 0 || closedPositions.length > 0)
-    ? { netPnl: livePositions.reduce((s, p) => s + (p.cashPnl || 0), 0) + closedPositions.reduce((s, p) => s + (p.realizedPnl ?? p.cashPnl ?? 0), 0), resolvedCount: closedPositions.length }
+  const mySolNetPnl =
+    myPerpPositions.reduce((s, p) => s + (p.pnlUsd || 0), 0) +
+    myPredPositions.reduce((s, p) => s + (p.pnlUsd || 0), 0)
+  const myResolvedCount = myPredPositions.filter((p) => p.claimed || p.claimable).length
+  const tierStats = isMyPost && (myPerpPositions.length > 0 || myPredPositions.length > 0)
+    ? { netPnl: mySolNetPnl, resolvedCount: myResolvedCount }
     : cachedTierStats
   const userTier = computeUserTier(tierStats)
 
   const castVote = useVoteStore((s) => s.castVote)
   const totals = useVoteStore((s) => s.totals)
+  const upvotesMap = useVoteStore((s) => s.upvotes)
+  const downvotesMap = useVoteStore((s) => s.downvotes)
   const myVotes = useVoteStore((s) => s.myVotes)
+  const upvotersByPost = useVoteStore((s) => s.upvotersByPost)
   const postKey = `post:${post.no}`
-  const total = totals[postKey] ?? 0
+  const upCount = Math.max(upvotesMap[postKey] ?? 0, post.upvotes ?? 0)
+  const downCount = Math.max(downvotesMap[postKey] ?? 0, post.downvotes ?? 0)
+  const total = totals[postKey] != null ? totals[postKey] : upCount - downCount
   const myVote = myVotes[postKey] ?? 0
   const scoreColor = myVote === 1 ? UP_COLOR : myVote === -1 ? DOWN_COLOR : '#B8B8C2'
+  const publicLikes = upvotersByPost[postKey] ?? []
+
+  const consensusLabel = (() => {
+    if (publicLikes.length === 0) return null
+    const counts: Partial<Record<TraderTierId, number>> = {}
+    for (const like of publicLikes) {
+      const t = computeUserTier(allTierStats[like.voterId.toLowerCase()])
+      counts[t.id] = (counts[t.id] ?? 0) + 1
+    }
+    for (const entry of CONSENSUS_TIER_PRIORITY) {
+      const n = counts[entry.id] ?? 0
+      if (n > 0) return `${n} ${n === 1 ? entry.singular : entry.plural} agree`
+    }
+    return null
+  })()
 
   const boardSlug = (thread?.slug || post.threadSlug || '').trim().toLowerCase()
   const boardLabel = boardSlug && boardSlug !== 'everyone' ? `#${boardSlug}` : null
@@ -333,12 +382,34 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, paddingLeft: 2, paddingRight: 2 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <VoteArrow direction="up" active={myVote === 1} color={UP_COLOR} size={21} onPress={() => username && castVote(postKey, username, 1)} />
-                <span style={{ fontSize: 14, fontWeight: 600, color: scoreColor, minWidth: 14, textAlign: 'center' }}>
+                <VoteArrow
+                  direction="up"
+                  active={myVote === 1}
+                  color={UP_COLOR}
+                  size={21}
+                  onPress={async () => {
+                    if (!username) { navigate('/login'); return }
+                    const res = await castVote(postKey, username, 1, { coin: jup?.coin, marketId: pred?.marketId })
+                    if (!res.ok && res.reason) { setVoteGateMsg(res.reason); window.setTimeout(() => setVoteGateMsg(null), 4000) }
+                    else setVoteGateMsg(null)
+                  }}
+                />
+                <span style={{ fontSize: 14, fontWeight: 600, color: scoreColor, minWidth: 14, textAlign: 'center', fontFamily: GEIST }}>
                   {total.toLocaleString()}
                 </span>
                 <div style={{ width: 1, height: 14, backgroundColor: 'rgba(255,255,255,0.14)' }} />
-                <VoteArrow direction="down" active={myVote === -1} color={DOWN_COLOR} size={21} onPress={() => username && castVote(postKey, username, -1)} />
+                <VoteArrow
+                  direction="down"
+                  active={myVote === -1}
+                  color={DOWN_COLOR}
+                  size={21}
+                  onPress={async () => {
+                    if (!username) { navigate('/login'); return }
+                    const res = await castVote(postKey, username, -1, { coin: jup?.coin, marketId: pred?.marketId })
+                    if (!res.ok && res.reason) { setVoteGateMsg(res.reason); window.setTimeout(() => setVoteGateMsg(null), 4000) }
+                    else setVoteGateMsg(null)
+                  }}
+                />
               </div>
               <button
                 onClick={(e) => { e.stopPropagation(); navigate(`/post/${post.no}`) }}
@@ -374,8 +445,63 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
               <Share2 size={18} color="#9A9AA4" />
             </button>
           </div>
+
+          {/* Tier consensus + public likers trigger */}
+          {(upCount > 0 || downCount > 0 || publicLikes.length > 0) && (
+            <button
+              onClick={(e) => { e.stopPropagation(); setLikersOpen(true) }}
+              style={{
+                marginTop: 6, padding: 0, background: 'none', border: 'none',
+                cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap',
+                fontSize: 11.5, color: '#787882', fontFamily: GEIST, textAlign: 'left',
+              }}
+            >
+              <span>{upCount} up</span>
+              <span>·</span>
+              <span>{downCount} down</span>
+              {consensusLabel && (
+                <>
+                  <span>·</span>
+                  <span style={{ color: '#D4B66A', fontWeight: 500 }}>{consensusLabel}</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {/* Inline anti-sybil $20 vote gate */}
+          {voteGateMsg && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                marginTop: 8, padding: '7px 10px', borderRadius: 8,
+                backgroundColor: 'rgba(255,255,255,0.06)',
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+                fontSize: 12, color: '#D0D0D8',
+              }}
+            >
+              <span>{voteGateMsg}</span>
+              <button
+                onClick={() => openTrade({ coin: tradeCoin && isJupCoin(tradeCoin) ? tradeCoin : 'SOL', side: 'long', leverage: 5 })}
+                style={{
+                  background: '#fff', color: '#000', border: 'none', borderRadius: 999,
+                  padding: '3px 10px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', flexShrink: 0,
+                }}
+              >
+                Trade
+              </button>
+            </div>
+          )}
         </div>
       </div>
+      {likersOpen && (
+        <LikersDrawer
+          likes={publicLikes}
+          downvoteCount={downCount}
+          coin={jup?.coin}
+          marketId={pred?.marketId}
+          onClose={() => setLikersOpen(false)}
+        />
+      )}
     </div>
   )
 }

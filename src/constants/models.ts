@@ -44,6 +44,7 @@ export interface PredPositionRef {
   markPx: number
   pnl: number
   isOpen: boolean
+  positionPubkey?: string
 }
 
 export interface TopReply {
@@ -89,6 +90,7 @@ export interface Post {
     isOpen: boolean
     closedPx?: number
     liqPx?: number
+    positionPubkey?: string
   }
   predPosition?: PredPositionRef
 }

@@ -40,6 +40,8 @@ export function toTimestampMs(d?: Date | string | null): number {
 export function postHasVerifiedPosition(post: Post): boolean {
   return Boolean(
     post.hasPosition ||
+      post.jupPosition ||
+      post.predPosition ||
       post.platinum ||
       post.calledAt != null ||
       post.pnl != null,

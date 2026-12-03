@@ -8,6 +8,7 @@ import ReplyComposer from '@/components/ReplyComposer'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { useVoteStore } from '@/stores/useVoteStore'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { postHasVerifiedPosition } from '@/lib/ranking'
 
 export default function PostDetailView() {
   const { no } = useParams<{ no: string }>()
@@ -34,7 +35,13 @@ export default function PostDetailView() {
     loadVotes(keys, username)
   }, [postNo, post])
 
-  const replies = getReplies(postNo).sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+  // Anyone can comment; commenters with open positions sort to the top
+  const replies = getReplies(postNo).sort((a, b) => {
+    const aHolder = postHasVerifiedPosition(a) || Boolean(a.jupPosition?.isOpen || a.predPosition?.isOpen) ? 1 : 0
+    const bHolder = postHasVerifiedPosition(b) || Boolean(b.jupPosition?.isOpen || b.predPosition?.isOpen) ? 1 : 0
+    if (bHolder !== aHolder) return bHolder - aHolder
+    return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+  })
 
   if (!post) {
     return (

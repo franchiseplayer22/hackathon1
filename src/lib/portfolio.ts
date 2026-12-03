@@ -33,7 +33,7 @@ export async function fetchWalletUsd(address: string): Promise<number> {
       .then((r) => r.value.reduce((s, a) => s + (a.account.data.parsed?.info?.tokenAmount?.uiAmount ?? 0), 0))
       .catch(() => 0),
   ])
-  return (lamports / 1e9) * px + usdc
+  return (Number(lamports) / 1e9) * px + usdc
 }
 
 export function positionsEquityUsd(perps: JupPerpPosition[], preds: PredPosition[]): number {

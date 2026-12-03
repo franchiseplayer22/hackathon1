@@ -61,6 +61,7 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
           pnl: attached.pnlUsd,
           isOpen: true,
           liqPx: attached.liqPx ?? undefined,
+          positionPubkey: attached.pubkey || undefined,
         },
       } : {}),
       ...(attachedPred ? {
@@ -75,6 +76,7 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
           markPx: attachedPred.markPx ?? attachedPred.avgPx,
           pnl: attachedPred.pnlUsd,
           isOpen: true,
+          positionPubkey: attachedPred.pubkey || undefined,
         },
       } : {}),
     }
