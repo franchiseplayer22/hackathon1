@@ -261,13 +261,22 @@ export async function matchTweetToJupiter(opts: {
       ? opts.cachedPerpCoin
       : detectPerpCoin(opts.body)
 
-  // 1) If Supabase already cached an explicit Jupiter marketId for this tweet, hydrate live odds directly
+  // 1) If Supabase already cached an explicit LLM/manual Jupiter marketId, hydrate live odds directly
+  // (still enforce the sports/esports category firewall so stale bad rows can never slip through!)
   if (opts.cachedMarketId) {
     try {
       const ref = await fetchMarketRef(opts.cachedMarketId)
-      if (ref) return { market: ref, perpCoin, score: 10 }
+      if (ref) {
+        const refCat = (ref.category ?? '').toLowerCase()
+        const crossSportsBad =
+          (SPORTS_CATS.has(refCat) && opts.category !== 'sports') ||
+          (opts.category === 'sports' && refCat && !SPORTS_CATS.has(refCat))
+        if (!crossSportsBad) {
+          return { market: ref, perpCoin, score: 10 }
+        }
+      }
     } catch {
-      // Fall through to live matching if cached market closed/missing
+      // Fall through if cached market closed/missing
     }
   }
 

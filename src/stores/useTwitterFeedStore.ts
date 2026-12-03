@@ -18,7 +18,7 @@ export interface MatchedTweet extends PortedTweet {
   matchedPerp?: JupCoin | null
 }
 
-const LOCAL_CACHE_KEY = 'yuso_twitter_wire_v2'
+const LOCAL_CACHE_KEY = 'yuso_twitter_wire_v3'
 const REFRESH_COOLDOWN_MS = 90_000
 
 function extractStatusId(url: string): string | null {
@@ -200,9 +200,10 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
             return { ...tweet, matchedMarket: prev.matchedMarket, matchedPerp: prev.matchedPerp }
           }
           const isGrokVerified = tweet.source === 'grok-reels-video'
-          // Drop stale low-confidence matches (e.g. old 2.5 fuzzy fallback written before strict matching)
+          // Only trust LLM-verified matches (>= 8) or manual user picks (10) from cache;
+          // drop any old stale low-score / unscored client-side keyword matches
           const trustedMarketId =
-            tweet.matchedMarketId && (tweet.matchScore == null || tweet.matchScore >= 5)
+            tweet.matchedMarketId && tweet.matchScore != null && tweet.matchScore >= 8
               ? tweet.matchedMarketId
               : null
           // For Grok-curated video reels: ONLY trust Grok's explicit match (or manual user match),
@@ -216,12 +217,12 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
             cachedMarketId: trustedMarketId,
             cachedPerpCoin: tweet.matchedPerpCoin,
             pool: jupPool,
-            allowRemoteSearch: !isGrokVerified && idx < 12,
+            allowRemoteSearch: false,
           })
           return {
             ...tweet,
             matchedMarket: res.market,
-            matchedMarketId: res.market?.id ?? tweet.matchedMarketId ?? null,
+            matchedMarketId: res.market?.id ?? trustedMarketId ?? null,
             matchedPerp: res.perpCoin,
             matchedPerpCoin: res.perpCoin ?? tweet.matchedPerpCoin ?? null,
             matchScore: res.score || tweet.matchScore || null,
@@ -236,8 +237,6 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
         lastRefreshedAt: Date.now(),
       })
       saveLocalCache(matched)
-      // Never let the browser overwrite Grok's server-side video rows in Supabase
-      upsertTweetsToSupabase(matched.filter((t) => t.source !== 'grok-reels-video'))
     } catch (e: any) {
       set({
         loading: false,

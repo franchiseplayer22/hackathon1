@@ -375,16 +375,22 @@ async function matchVideosToJupMarkets(
   const out = new Map<string, { marketId: string | null; perpCoin: 'SOL' | 'ETH' | 'BTC' | null; reason: string | null }>()
   if (videos.length === 0 || markets.length === 0) return out
 
-  const validIds = new Set(markets.map((m) => m.marketId))
-  const marketLines = markets.slice(0, 100).map((m) => `${m.marketId} | ${m.question} (${m.yesPct}% Yes)`).join('\n')
+  const validById = new Map(markets.map((m) => [m.marketId, m]))
+  const marketLines = markets.slice(0, 100).map((m) => `${m.marketId} | [${m.category}] ${m.question} (${m.yesPct}% Yes)`).join('\n')
   const tweetLines = videos.map((v) => `${v.tweet_id} | [${v.category}] ${v.body.replace(/\s+/g, ' ').slice(0, 260)}`).join('\n')
 
+  const openaiKey = (process.env.OPENAI_API_KEY || '').trim()
+  const useOpenAI = Boolean(openaiKey && process.env.PREFER_OPENAI !== 'false')
+  const chatUrl = useOpenAI ? 'https://api.openai.com/v1/chat/completions' : XAI_CHAT_URL
+  const chatKey = useOpenAI ? openaiKey : apiKey
+  const chatModel = useOpenAI ? (process.env.OPENAI_MODEL || 'gpt-4o-mini').trim() : model
+
   const prompt = [
-    'You are a strict relevance filter for a Solana prediction market & perps Reels feed.',
+    'You are an ultra-strict financial prediction market & perps matcher.',
     'Match a video tweet to a Jupiter marketId ONLY if watching the clip gives a trader directly actionable info that moves that exact market.',
-    'HARD RULES:',
-    '- NEVER match war/geopolitics/politics/crypto/news tweets to sports or esports markets (or vice versa).',
-    '- NEVER match on weak shared words, random cities, or loose analogies. Default marketId to null unless the match is an obvious 9/10+ direct hit.',
+    'STRICT REJECTION RULES (return marketId: null whenever in doubt):',
+    '- NEVER match based on a single shared word (e.g. "Academy", "City", "United", "Open", "Gold", "Chicago").',
+    '- NEVER match war/geopolitics/politics/crypto/tech/news tweets to sports or esports markets (or vice versa).',
     '- Set perpCoin to "SOL", "ETH", or "BTC" ONLY if the video directly discusses or moves that crypto asset (otherwise null).',
     '',
     'LIVE JUPITER MARKETS:',
@@ -397,14 +403,14 @@ async function matchVideosToJupMarkets(
   ].join('\n')
 
   try {
-    const res = await fetch(XAI_CHAT_URL, {
+    const res = await fetch(chatUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${chatKey}`,
       },
       body: JSON.stringify({
-        model,
+        model: chatModel,
         messages: [{ role: 'user', content: prompt }],
         temperature: 0,
         max_tokens: 1600,
@@ -419,15 +425,23 @@ async function matchVideosToJupMarkets(
     const parsed = JSON.parse(content.slice(start, end + 1))
     if (!Array.isArray(parsed)) return out
 
+    const videoCatMap = new Map(videos.map((v) => [v.tweet_id, v.category]))
     for (const item of parsed) {
       const id = String(item?.tweet_id ?? '')
       if (!id) continue
-      const marketId = item?.marketId && validIds.has(String(item.marketId)) ? String(item.marketId) : null
+      const rawMid = item?.marketId ? String(item.marketId) : null
+      const mkt = rawMid ? validById.get(rawMid) : null
+      const vCat = videoCatMap.get(id) ?? 'crypto'
+      const mCat = mkt?.category ?? ''
+      const crossSportsBad =
+        ((mCat === 'sports' || mCat === 'esports') && vCat !== 'sports') ||
+        (vCat === 'sports' && mCat !== 'sports' && mCat !== 'esports')
+      const marketId = mkt && !crossSportsBad ? mkt.marketId : null
       const perpCoin =
         item?.perpCoin === 'SOL' || item?.perpCoin === 'ETH' || item?.perpCoin === 'BTC'
           ? item.perpCoin
           : null
-      const reason = item?.reason ? String(item.reason).slice(0, 120) : null
+      const reason = marketId && item?.reason ? String(item.reason).slice(0, 120) : null
       out.set(id, { marketId, perpCoin, reason })
     }
   } catch {}
