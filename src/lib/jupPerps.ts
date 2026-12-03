@@ -76,6 +76,66 @@ export async function fetchJupPositions(walletAddress: string, signal?: AbortSig
   return (json.dataList ?? []).map(parsePosition)
 }
 
+export interface JupClosedTrade {
+  txHash: string
+  positionPubkey: string
+  coin: string
+  side: 'long' | 'short'
+  entryPx: number
+  exitPx: number
+  sizeUsd: number
+  pnlUsd: number
+  action: string
+  timestamp: number
+}
+
+interface RawTrade {
+  txHash?: string
+  signature?: string
+  positionPubkey?: string
+  marketMint?: string
+  mint?: string
+  side?: string
+  entryPrice?: string | number
+  price?: string | number
+  exitPrice?: string | number
+  size?: string | number
+  sizeUsd?: string | number
+  pnl?: string | number
+  realizedPnl?: string | number
+  action?: string
+  createdTime?: number
+  updatedTime?: number
+}
+
+export async function fetchJupClosedTrades(walletAddress: string, signal?: AbortSignal): Promise<JupClosedTrade[]> {
+  const url = `${JUP_PERPS_API}/trades?walletAddress=${encodeURIComponent(walletAddress)}`
+  const res = await fetch(url, { signal })
+  if (!res.ok) return []
+  const json = (await res.json()) as { dataList?: RawTrade[]; trades?: RawTrade[] } | RawTrade[]
+  const list = Array.isArray(json) ? json : (json.dataList ?? json.trades ?? [])
+  return list
+    .filter((r) => {
+      const act = String(r.action ?? '').toLowerCase()
+      return act.includes('decrease') || act.includes('close') || act.includes('liquidat') || num(r.pnl ?? r.realizedPnl) !== 0
+    })
+    .map((r) => {
+      const mint = String(r.marketMint ?? r.mint ?? '')
+      return {
+        txHash: String(r.txHash ?? r.signature ?? ''),
+        positionPubkey: String(r.positionPubkey ?? ''),
+        coin: JUP_MARKET_MINTS[mint] ?? (mint.slice(0, 4) || 'SOL'),
+        side: String(r.side ?? '').toLowerCase() === 'short' ? 'short' : 'long',
+        entryPx: num(r.entryPrice ?? r.price),
+        exitPx: num(r.exitPrice ?? r.price ?? r.entryPrice),
+        sizeUsd: num(r.sizeUsd ?? r.size),
+        pnlUsd: num(r.pnl ?? r.realizedPnl),
+        action: String(r.action ?? 'Close'),
+        timestamp: num(r.updatedTime ?? r.createdTime) * 1000 || Date.now(),
+      }
+    })
+}
+
 // ───────────────────────────── Trading ─────────────────────────────
 
 export type JupCoin = 'SOL' | 'ETH' | 'BTC'
@@ -187,6 +247,47 @@ export async function buildOpenPosition(p: OpenPositionParams, signal?: AbortSig
       openFeeUsd: num(q.openFeeUsd),
       priceImpactFeeUsd: num(q.priceImpactFeeUsd),
     },
+  }
+}
+
+export interface ClosePerpPositionParams {
+  walletAddress: string
+  positionPubkey: string
+  desiredMint?: string
+  maxSlippageBps?: number
+}
+
+export interface BuiltClosePosition {
+  serializedTxBase64: string
+  exitPx: number
+  pnlUsd: number
+}
+
+/** Builds an unsigned tx to close an entire open Jupiter Perps position into USDC (or desiredMint). */
+export async function buildClosePerpPosition(
+  p: ClosePerpPositionParams,
+  signal?: AbortSignal,
+): Promise<BuiltClosePosition> {
+  const res = await fetch(`${JUP_PERPS_API}/positions/decrease`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      walletAddress: p.walletAddress,
+      positionPubkey: p.positionPubkey,
+      desiredMint: p.desiredMint ?? USDC_MINT,
+      entirePosition: true,
+      maxSlippageBps: String(p.maxSlippageBps ?? 100),
+    }),
+    signal,
+  })
+  if (!res.ok) throw new Error(await readError(res))
+  const j = await res.json()
+  const q = j.quote ?? {}
+  if (!j.serializedTxBase64) throw new Error(j.message || 'Jupiter returned no close transaction')
+  return {
+    serializedTxBase64: j.serializedTxBase64,
+    exitPx: num(q.closePriceUsd ?? q.exitPriceUsd ?? q.markPriceUsd),
+    pnlUsd: num(q.pnlAfterFeesUsd ?? q.pnlUsd),
   }
 }
 

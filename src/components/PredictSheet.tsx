@@ -5,8 +5,10 @@ import { X, ArrowUpRight, ExternalLink } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { usePredictSheetStore, type PredictSheetPrefill } from '@/stores/usePredictSheetStore'
 import { usePositionStore } from '@/stores/usePositionStore'
+import { useAuthStore } from '@/stores/useAuthStore'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
+import { COPY_FEE_BPS, computeCopyFeeUsd, recordCopyTrade } from '@/lib/copyFee'
 import {
   buildBuyOrder, executePredTx, fetchEvent, fetchMarket, fmtCents,
   MIN_ORDER_USD, type PredEvent, type PredMarket, type PredOrderQuote,
@@ -92,6 +94,8 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   const estContracts = quote?.contracts ?? (price > 0 ? amount / price : 0)
   const payout = quote?.payoutUsd || estContracts
   const profit = payout - amount
+  const copyFeeUsd = computeCopyFeeUsd(amount, Boolean(from))
+  const username = useAuthStore((s) => s.username)
 
   async function submit() {
     if (!authenticated) { login(); return }
@@ -106,6 +110,18 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
       setPhase({ kind: 'submitting' })
       const txid = await executePredTx(Buffer.from(signed.serialize()).toString('base64'), built.context)
       setPhase({ kind: 'done', txid, contracts: built.quote.contracts })
+      if (from) {
+        recordCopyTrade({
+          copier: username,
+          leader: from,
+          kind: 'pred',
+          asset: marketId,
+          side: isYes ? 'yes' : 'no',
+          notionalUsd: amount,
+          feeUsd: computeCopyFeeUsd(amount, true),
+          txSignature: txid,
+        })
+      }
       // Fills land a few slots later; refresh now and again shortly.
       refreshPositions(wallet.address)
       setTimeout(() => refreshPositions(wallet.address), 6_000)
@@ -240,7 +256,10 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
                 value={payout > 0 ? `${fmtUsd(payout)}${profit > 0 ? `  (+${fmtUsd(profit)})` : ''}` : '—'}
                 valueColor={profit > 0 ? '#00C805' : undefined}
               />
-              {quote && quote.feeUsd > 0 && <SummaryRow label="Fees" value={fmtUsd(quote.feeUsd)} />}
+              {quote && quote.feeUsd > 0 && <SummaryRow label="Jupiter fees" value={fmtUsd(quote.feeUsd)} />}
+              {from && copyFeeUsd > 0 && (
+                <SummaryRow label={`yuso routing (${(COPY_FEE_BPS / 100).toFixed(2)}%)`} value={fmtUsd(copyFeeUsd)} />
+              )}
             </div>
 
             {(phase.kind === 'error' || quoteError) && (

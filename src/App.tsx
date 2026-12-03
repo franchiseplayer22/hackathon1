@@ -5,6 +5,7 @@ import { usePositionStore } from '@/stores/usePositionStore'
 import { usePortfolioStore } from '@/stores/usePortfolioStore'
 import { useEffect } from 'react'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { useFeedStore } from '@/stores/useFeedStore'
 import Shell from '@/components/Shell'
 import HomeView from '@/views/HomeView'
 import SearchView from '@/views/SearchView'
@@ -35,14 +36,18 @@ function AuthSync() {
 
 const POSITION_POLL_MS = 30_000
 
-/** Keeps the viewer's Jupiter Perps positions fresh for the posting gate. */
+/** Keeps the viewer's Jupiter Perps & Prediction positions fresh for the $20 gate, tiers, and auto-settling closed posts. */
 function PositionSync() {
   const { authenticated } = usePrivy()
   const address = useActiveSolanaWallet()?.address ?? null
   const refresh = usePositionStore((s) => s.refresh)
   const clear = usePositionStore((s) => s.clear)
+  const openPositions = usePositionStore((s) => s.positions)
+  const closedTrades = usePositionStore((s) => s.closedTrades)
+  const predPositions = usePositionStore((s) => s.predPositions)
   const username = useAuthStore((s) => s.username)
   const registerOwnAddress = usePortfolioStore((s) => s.registerOwnAddress)
+  const settlePositionPosts = useFeedStore((s) => s.settlePositionPosts)
 
   useEffect(() => {
     if (username && address) registerOwnAddress(username, address)
@@ -56,6 +61,34 @@ function PositionSync() {
     window.addEventListener('focus', onFocus)
     return () => { clearInterval(id); window.removeEventListener('focus', onFocus) }
   }, [authenticated, address])
+
+  // Auto-flip any open feed posts whose position has now closed on Jupiter
+  useEffect(() => {
+    if (!username) return
+    const openPubkeys = new Set(openPositions.map((p) => p.pubkey))
+    for (const t of closedTrades) {
+      if (t.positionPubkey && openPubkeys.has(t.positionPubkey)) continue
+      settlePositionPosts({
+        posterId: username,
+        positionPubkey: t.positionPubkey || undefined,
+        coin: t.coin,
+        side: t.side,
+        exitPx: t.exitPx,
+        pnlUsd: t.pnlUsd,
+      })
+    }
+    for (const p of predPositions) {
+      if (p.claimed || p.claimable || p.contracts <= 0) {
+        settlePositionPosts({
+          posterId: username,
+          positionPubkey: p.pubkey,
+          marketId: p.marketId,
+          exitPx: p.markPx ?? (p.claimable ? 1 : 0),
+          pnlUsd: p.pnlUsd,
+        })
+      }
+    }
+  }, [username, openPositions, closedTrades, predPositions])
 
   return null
 }

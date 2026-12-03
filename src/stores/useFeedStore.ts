@@ -24,6 +24,16 @@ export function canEditPost(
   return editRemainingSec(post, nowMs) > 0
 }
 
+export interface SettlePositionInput {
+  posterId: string
+  positionPubkey?: string
+  coin?: string
+  side?: 'long' | 'short'
+  marketId?: string
+  exitPx?: number
+  pnlUsd: number
+}
+
 interface FeedState {
   posts:          Post[]
   threads:        ForumThread[]
@@ -40,6 +50,7 @@ interface FeedState {
   fetchRepliesForPost: (postNo: number, params?: Partial<FeedQueryParams>) => Promise<void>
   addPost:             (post: Post) => Promise<void>
   editPost:            (postNo: number, newBody: string) => Promise<boolean>
+  settlePositionPosts: (input: SettlePositionInput) => Promise<void>
 }
 
 const MOCK_THREADS: ForumThread[] = CURATED_BOARDS.map((b) => ({ ...b }))
@@ -767,5 +778,96 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       // Keep optimistic edit locally if offline or RLS restricts update
     }
     return true
+  },
+
+  settlePositionPosts: async (input) => {
+    const cleanPoster = input.posterId.trim().toLowerCase()
+    if (!cleanPoster) return
+
+    const state = get()
+    const updatedNos: Post[] = []
+
+    const nextPosts = state.posts.map((p) => {
+      if (p.replyTo) return p
+      if ((p.posterId ?? '').trim().toLowerCase() !== cleanPoster) return p
+
+      // Match open Jupiter Perp post
+      if (p.jupPosition && p.jupPosition.isOpen) {
+        const pubkeyMatch = Boolean(input.positionPubkey && p.jupPosition.positionPubkey === input.positionPubkey)
+        const coinSideMatch = Boolean(
+          input.coin &&
+          p.jupPosition.coin.toUpperCase() === input.coin.toUpperCase() &&
+          (!input.side || p.jupPosition.side === input.side),
+        )
+        if (pubkeyMatch || coinSideMatch) {
+          const isBigWin = input.pnlUsd >= 10_000
+          const updated: Post = {
+            ...p,
+            pnl: input.pnlUsd,
+            platinum: p.platinum || isBigWin,
+            platAwardedAt: isBigWin && !p.platAwardedAt ? new Date().toISOString() : p.platAwardedAt,
+            jupPosition: {
+              ...p.jupPosition,
+              pnl: input.pnlUsd,
+              isOpen: false,
+              closedPx: input.exitPx && input.exitPx > 0 ? input.exitPx : p.jupPosition.closedPx,
+            },
+          }
+          updatedNos.push(updated)
+          return updated
+        }
+      }
+
+      // Match open Jupiter Prediction post
+      if (p.predPosition && p.predPosition.isOpen) {
+        const pubkeyMatch = Boolean(input.positionPubkey && p.predPosition.positionPubkey === input.positionPubkey)
+        const marketMatch = Boolean(input.marketId && p.predPosition.marketId === input.marketId)
+        if (pubkeyMatch || marketMatch) {
+          const isBigWin = input.pnlUsd >= 10_000
+          const updated: Post = {
+            ...p,
+            pnl: input.pnlUsd,
+            platinum: p.platinum || isBigWin,
+            platAwardedAt: isBigWin && !p.platAwardedAt ? new Date().toISOString() : p.platAwardedAt,
+            predPosition: {
+              ...p.predPosition,
+              pnl: input.pnlUsd,
+              isOpen: false,
+              markPx: input.exitPx != null && input.exitPx >= 0 ? input.exitPx : p.predPosition.markPx,
+            },
+          }
+          updatedNos.push(updated)
+          return updated
+        }
+      }
+
+      return p
+    })
+
+    if (updatedNos.length === 0) return
+
+    set({
+      posts: nextPosts,
+      userTierStats: buildTierStatsFromPosts(nextPosts),
+    })
+
+    // Persist settled state to Supabase (best-effort; skips mock posts)
+    for (const post of updatedNos) {
+      if (post.no >= 9000 && post.no <= 9999) continue
+      const posPayload = post.jupPosition ?? post.predPosition
+      try {
+        await supabase
+          .from('posts')
+          .update({
+            pnl: post.pnl ?? null,
+            platinum: Boolean(post.platinum),
+            ...(post.platAwardedAt ? { plat_awarded_at: post.platAwardedAt } : {}),
+            ...(posPayload ? { hl_position: posPayload } : {}),
+          })
+          .eq('no', post.no)
+      } catch {
+        // Keep optimistic settled state if RLS/offline blocks update
+      }
+    }
   },
 }))

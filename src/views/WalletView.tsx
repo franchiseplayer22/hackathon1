@@ -1,15 +1,30 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePrivy } from '@privy-io/react-auth'
+import { VersionedTransaction } from '@solana/web3.js'
 import { Wallet, Copy, Check, ExternalLink, RefreshCw } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
+import { useAuthStore } from '@/stores/useAuthStore'
+import { useFeedStore } from '@/stores/useFeedStore'
 import { usePositionStore, isLivePred } from '@/stores/usePositionStore'
 import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
 import { COIN_LOGO } from '@/components/PostCard'
 import { MIN_POSITION_USD, canPost } from '@/lib/postGate'
-import { fmtCents } from '@/lib/jupPredict'
-import { type JupCoin } from '@/lib/jupPerps'
+import {
+  buildClosePosition as buildClosePredPosition,
+  buildClaim,
+  executePredTx,
+  sendSignedToRpc,
+  fmtCents,
+  type PredPosition,
+} from '@/lib/jupPredict'
+import {
+  buildClosePerpPosition,
+  executeSignedTx,
+  type JupCoin,
+  type JupPerpPosition,
+} from '@/lib/jupPerps'
 
 const GEIST = "'Geist', system-ui, sans-serif"
 
@@ -31,15 +46,23 @@ export default function WalletView() {
   const solWallet = useActiveSolanaWallet()
   const openTrade = useTradeSheetStore((s) => s.open)
 
+  const username = useAuthStore((s) => s.username)
+  const settlePositionPosts = useFeedStore((s) => s.settlePositionPosts)
+
   const storeAddr = usePositionStore((s) => s.walletAddress)
   const positions = usePositionStore((s) => s.positions)
+  const closedTrades = usePositionStore((s) => s.closedTrades)
   const predPositions = usePositionStore((s) => s.predPositions)
   const walletUsd = usePositionStore((s) => s.walletUsd)
   const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
+  const totalPnlUsd = usePositionStore((s) => s.totalPnlUsd)
   const loading = usePositionStore((s) => s.loading)
   const refresh = usePositionStore((s) => s.refresh)
 
   const [copied, setCopied] = useState(false)
+  const [busyPubkey, setBusyPubkey] = useState<string | null>(null)
+  const [txNotice, setTxNotice] = useState<{ sig?: string; label?: string; error?: string } | null>(null)
+
   const addr = solWallet?.address ?? storeAddr ?? ''
 
   useEffect(() => {
@@ -67,9 +90,6 @@ export default function WalletView() {
   const shortAddr = addr ? `${addr.slice(0, 5)}…${addr.slice(-4)}` : 'Connecting…'
   const livePreds = predPositions.filter(isLivePred)
   const settledPreds = predPositions.filter((p) => !isLivePred(p))
-  const totalPnl =
-    positions.reduce((s, p) => s + (p.pnlUsd || 0), 0) +
-    predPositions.reduce((s, p) => s + (p.pnlUsd || 0), 0)
   const unlocked = canPost(openNotionalUsd)
 
   function handleCopy() {
@@ -77,6 +97,83 @@ export default function WalletView() {
     navigator.clipboard.writeText(addr).catch(() => {})
     setCopied(true)
     setTimeout(() => setCopied(false), 1600)
+  }
+
+  async function handleClosePerp(pos: JupPerpPosition) {
+    if (!solWallet || !addr || busyPubkey) return
+    setBusyPubkey(pos.pubkey)
+    setTxNotice(null)
+    try {
+      const built = await buildClosePerpPosition({
+        walletAddress: addr,
+        positionPubkey: pos.pubkey,
+      })
+      const tx = VersionedTransaction.deserialize(Buffer.from(built.serializedTxBase64, 'base64'))
+      const signed = await solWallet.signTransaction(tx)
+      const sig = await executeSignedTx(Buffer.from(signed.serialize()).toString('base64'), 'decrease-position')
+
+      const finalPnl = built.pnlUsd || pos.pnlUsd
+      const finalExit = built.exitPx || pos.markPx
+      if (username) {
+        await settlePositionPosts({
+          posterId: username,
+          positionPubkey: pos.pubkey,
+          coin: pos.coin,
+          side: pos.side,
+          exitPx: finalExit,
+          pnlUsd: finalPnl,
+        })
+      }
+
+      setTxNotice({ sig, label: `Closed ${pos.side === 'long' ? 'Long' : 'Short'} ${pos.coin} (${fmtPnl(finalPnl)})` })
+      refresh(addr)
+      setTimeout(() => refresh(addr), 4500)
+    } catch (e: any) {
+      setTxNotice({ error: e?.message ?? 'Failed to close perp position' })
+    } finally {
+      setBusyPubkey(null)
+    }
+  }
+
+  async function handleSellOrClaimPred(pos: PredPosition) {
+    if (!solWallet || !addr || busyPubkey) return
+    setBusyPubkey(pos.pubkey)
+    setTxNotice(null)
+    try {
+      let sig: string
+      let label: string
+      if (pos.claimable) {
+        const built = await buildClaim(pos.pubkey, addr)
+        const tx = VersionedTransaction.deserialize(Buffer.from(built.transaction, 'base64'))
+        const signed = await solWallet.signTransaction(tx)
+        sig = await sendSignedToRpc(signed.serialize())
+        label = `Claimed ${fmtUsd(built.payoutUsd || pos.payoutUsd)}`
+      } else {
+        const built = await buildClosePredPosition(pos.pubkey, addr)
+        const tx = VersionedTransaction.deserialize(Buffer.from(built.transaction, 'base64'))
+        const signed = await solWallet.signTransaction(tx)
+        sig = await executePredTx(Buffer.from(signed.serialize()).toString('base64'), built.context)
+        label = `Sold ${pos.isYes ? 'Yes' : 'No'} position`
+      }
+
+      if (username) {
+        await settlePositionPosts({
+          posterId: username,
+          positionPubkey: pos.pubkey,
+          marketId: pos.marketId,
+          exitPx: pos.claimable ? 1 : (pos.markPx ?? pos.avgPx),
+          pnlUsd: pos.pnlUsd,
+        })
+      }
+
+      setTxNotice({ sig, label })
+      refresh(addr)
+      setTimeout(() => refresh(addr), 4500)
+    } catch (e: any) {
+      setTxNotice({ error: e?.message ?? 'Transaction failed' })
+    } finally {
+      setBusyPubkey(null)
+    }
   }
 
   return (
@@ -136,6 +233,37 @@ export default function WalletView() {
         </div>
       </div>
 
+      {/* Tx feedback banner */}
+      {txNotice && (
+        <div
+          style={{
+            margin: '0 16px 14px',
+            padding: '10px 12px',
+            borderRadius: 10,
+            backgroundColor: txNotice.error ? 'rgba(235,46,43,0.12)' : 'rgba(0,200,5,0.1)',
+            border: `1px solid ${txNotice.error ? 'rgba(235,46,43,0.35)' : 'rgba(0,200,5,0.3)'}`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            fontSize: 12.5,
+            color: txNotice.error ? '#EB2E2B' : '#00C805',
+          }}
+        >
+          <span>{txNotice.error ?? txNotice.label}</span>
+          {txNotice.sig && (
+            <a
+              href={`https://solscan.io/tx/${txNotice.sig}`}
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: '#fff', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 600, flexShrink: 0 }}
+            >
+              Solscan <ExternalLink size={11} />
+            </a>
+          )}
+        </div>
+      )}
+
       {/* Quick trade pills */}
       <div style={{ display: 'flex', gap: 8, margin: '0 16px 16px' }}>
         {(['SOL', 'ETH', 'BTC'] as JupCoin[]).map((c) => (
@@ -159,8 +287,8 @@ export default function WalletView() {
       <div style={{ margin: '0 16px 16px', display: 'flex', gap: 10 }}>
         <div style={{ flex: 1, backgroundColor: '#141416', borderRadius: 12, border: `1px solid ${C.divider}`, padding: '12px 14px' }}>
           <div style={{ fontSize: 11.5, color: C.secondary, marginBottom: 3 }}>On-Chain PnL</div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: totalPnl >= 0 ? '#00C805' : '#EB2E2B', fontFamily: GEIST }}>
-            {fmtPnl(totalPnl)}
+          <div style={{ fontSize: 18, fontWeight: 700, color: totalPnlUsd >= 0 ? '#00C805' : '#EB2E2B', fontFamily: GEIST }}>
+            {fmtPnl(totalPnlUsd)}
           </div>
         </div>
         <div style={{ flex: 1, backgroundColor: '#141416', borderRadius: 12, border: `1px solid ${C.divider}`, padding: '12px 14px' }}>
@@ -181,79 +309,157 @@ export default function WalletView() {
             No open Jupiter Perps positions.
           </div>
         ) : (
-          positions.map((pos) => (
-            <div
-              key={pos.pubkey}
-              onClick={() => openTrade({ coin: (['SOL', 'ETH', 'BTC'].includes(pos.coin) ? pos.coin : 'SOL') as JupCoin, side: pos.side, leverage: Math.max(2, Math.round(pos.leverage)) })}
-              style={{ padding: '12px 16px', borderBottom: `1px solid ${C.divider}`, cursor: 'pointer' }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {COIN_LOGO[pos.coin] && <img src={COIN_LOGO[pos.coin]} alt={pos.coin} style={{ width: 20, height: 20, borderRadius: '50%' }} />}
-                  <span style={{ fontSize: 14, fontWeight: 600, color: '#fff', fontFamily: GEIST }}>{pos.coin}-PERP</span>
-                  <span style={{ fontSize: 12.5, fontWeight: 600, color: pos.side === 'long' ? '#00C805' : '#EB2E2B' }}>
-                    {pos.side === 'long' ? 'Long' : 'Short'} {pos.leverage.toFixed(1)}×
+          positions.map((pos) => {
+            const closing = busyPubkey === pos.pubkey
+            return (
+              <div
+                key={pos.pubkey}
+                onClick={() => openTrade({ coin: (['SOL', 'ETH', 'BTC'].includes(pos.coin) ? pos.coin : 'SOL') as JupCoin, side: pos.side, leverage: Math.max(2, Math.round(pos.leverage)) })}
+                style={{ padding: '12px 16px', borderBottom: `1px solid ${C.divider}`, cursor: 'pointer' }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {COIN_LOGO[pos.coin] && <img src={COIN_LOGO[pos.coin]} alt={pos.coin} style={{ width: 20, height: 20, borderRadius: '50%' }} />}
+                    <span style={{ fontSize: 14, fontWeight: 600, color: '#fff', fontFamily: GEIST }}>{pos.coin}-PERP</span>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: pos.side === 'long' ? '#00C805' : '#EB2E2B' }}>
+                      {pos.side === 'long' ? 'Long' : 'Short'} {pos.leverage.toFixed(1)}×
+                    </span>
+                  </div>
+                  <span style={{ fontSize: 14, fontWeight: 600, color: pos.pnlUsd >= 0 ? '#00C805' : '#EB2E2B', fontFamily: GEIST }}>
+                    {fmtPnl(pos.pnlUsd)}
                   </span>
                 </div>
-                <span style={{ fontSize: 14, fontWeight: 600, color: pos.pnlUsd >= 0 ? '#00C805' : '#EB2E2B', fontFamily: GEIST }}>
-                  {fmtPnl(pos.pnlUsd)}
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ fontSize: 12, color: C.secondary, fontFamily: GEIST }}>
+                    Size {fmtUsd(pos.sizeUsd)} · Entry ${pos.entryPx.toFixed(2)}
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} onClick={(e) => e.stopPropagation()}>
+                    <a
+                      href={`https://solscan.io/account/${pos.pubkey}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ fontSize: 11.5, color: C.secondary, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                    >
+                      Solscan <ExternalLink size={10} />
+                    </a>
+                    <button
+                      onClick={() => handleClosePerp(pos)}
+                      disabled={Boolean(busyPubkey)}
+                      style={{
+                        background: 'rgba(235,46,43,0.14)',
+                        border: '1px solid rgba(235,46,43,0.45)',
+                        borderRadius: 999,
+                        padding: '3px 11px',
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        color: '#EB2E2B',
+                        cursor: busyPubkey ? 'wait' : 'pointer',
+                        opacity: busyPubkey && !closing ? 0.5 : 1,
+                      }}
+                    >
+                      {closing ? 'Closing…' : 'Close'}
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <span style={{ fontSize: 12, color: C.secondary, fontFamily: GEIST }}>
-                  Size {fmtUsd(pos.sizeUsd)} · Entry ${pos.entryPx.toFixed(2)}
-                </span>
-                <a
-                  href={`https://solscan.io/account/${pos.pubkey}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  style={{ fontSize: 11.5, color: C.secondary, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                >
-                  Solscan <ExternalLink size={10} />
-                </a>
-              </div>
-            </div>
-          ))
+            )
+          })
         )}
       </div>
 
       {/* Jupiter Prediction Market positions */}
       {(livePreds.length > 0 || settledPreds.length > 0) && (
-        <div>
+        <div style={{ marginBottom: 16 }}>
           <div style={{ padding: '10px 16px', borderTop: `1px solid ${C.divider}`, borderBottom: `1px solid ${C.divider}` }}>
             <span style={{ fontSize: 13.5, fontWeight: 600, color: '#fff' }}>Prediction Markets</span>
           </div>
-          {[...livePreds, ...settledPreds].map((pos) => (
-            <div
-              key={pos.pubkey}
-              onClick={() => navigate(`/market/${pos.eventId || pos.marketId}`)}
-              style={{ padding: '12px 16px', borderBottom: `1px solid ${C.divider}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', gap: 10 }}
-            >
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13.5, color: '#fff', marginBottom: 2 }} className="line-clamp-1">
-                  {pos.eventTitle || pos.title || pos.marketId}
+          {[...livePreds, ...settledPreds].map((pos) => {
+            const actionable = isLivePred(pos) || pos.claimable
+            const busy = busyPubkey === pos.pubkey
+            return (
+              <div
+                key={pos.pubkey}
+                onClick={() => navigate(`/market/${pos.eventId || pos.marketId}`)}
+                style={{ padding: '12px 16px', borderBottom: `1px solid ${C.divider}`, cursor: 'pointer' }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 4 }}>
+                  <div style={{ fontSize: 13.5, color: '#fff', flex: 1, minWidth: 0 }} className="line-clamp-1">
+                    {pos.eventTitle || pos.title || pos.marketId}
+                  </div>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, color: pos.pnlUsd >= 0 ? '#00C805' : '#EB2E2B', fontFamily: GEIST, flexShrink: 0 }}>
+                    {fmtPnl(pos.pnlUsd)}
+                  </div>
                 </div>
-                <div style={{ fontSize: 12, color: C.secondary, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span>{pos.isYes ? 'Yes' : 'No'} @ {fmtCents(pos.avgPx)} · {Math.round(pos.contracts)} shares</span>
-                  <a
-                    href={`https://solscan.io/account/${pos.pubkey}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    style={{ color: C.secondary, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                  >
-                    Solscan <ExternalLink size={10} />
-                  </a>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ fontSize: 12, color: C.secondary, fontFamily: GEIST }}>
+                    {pos.isYes ? 'Yes' : 'No'} @ {fmtCents(pos.avgPx)} · {fmtUsd(pos.valueUsd || pos.costUsd)}
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} onClick={(e) => e.stopPropagation()}>
+                    <a
+                      href={`https://solscan.io/account/${pos.pubkey}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ fontSize: 11.5, color: C.secondary, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                    >
+                      Solscan <ExternalLink size={10} />
+                    </a>
+                    {actionable && (
+                      <button
+                        onClick={() => handleSellOrClaimPred(pos)}
+                        disabled={Boolean(busyPubkey)}
+                        style={{
+                          background: pos.claimable ? 'rgba(0,200,5,0.16)' : 'rgba(235,46,43,0.14)',
+                          border: `1px solid ${pos.claimable ? 'rgba(0,200,5,0.45)' : 'rgba(235,46,43,0.45)'}`,
+                          borderRadius: 999,
+                          padding: '3px 11px',
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          color: pos.claimable ? '#00C805' : '#EB2E2B',
+                          cursor: busyPubkey ? 'wait' : 'pointer',
+                        }}
+                      >
+                        {busy ? (pos.claimable ? 'Claiming…' : 'Selling…') : pos.claimable ? 'Claim' : 'Sell'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-              <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 600, color: pos.pnlUsd >= 0 ? '#00C805' : '#EB2E2B', fontFamily: GEIST }}>
-                  {fmtPnl(pos.pnlUsd)}
+            )
+          })}
+        </div>
+      )}
+
+      {/* Closed Jupiter Perps history */}
+      {closedTrades.length > 0 && (
+        <div>
+          <div style={{ padding: '10px 16px', borderTop: `1px solid ${C.divider}`, borderBottom: `1px solid ${C.divider}` }}>
+            <span style={{ fontSize: 13.5, fontWeight: 600, color: '#fff' }}>Settled Perp Trades</span>
+          </div>
+          {closedTrades.slice(0, 20).map((t, i) => (
+            <div
+              key={t.txHash || `${t.positionPubkey}-${i}`}
+              style={{ padding: '10px 16px', borderBottom: `1px solid ${C.divider}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, color: '#fff', fontFamily: GEIST }}>
+                  {t.coin}-PERP · {t.side === 'long' ? 'Long' : 'Short'} · {t.action}
                 </div>
-                <div style={{ fontSize: 12, color: C.secondary, fontFamily: GEIST }}>
-                  {fmtUsd(pos.valueUsd || pos.costUsd)}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, fontSize: 11.5, color: C.secondary, fontFamily: GEIST }}>
+                  {t.exitPx > 0 && <span>Exit ${t.exitPx.toFixed(2)}</span>}
+                  {t.txHash && (
+                    <a
+                      href={`https://solscan.io/tx/${t.txHash}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ color: C.secondary, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                    >
+                      Solscan <ExternalLink size={10} />
+                    </a>
+                  )}
                 </div>
+              </div>
+              <div style={{ fontSize: 13.5, fontWeight: 600, color: t.pnlUsd >= 0 ? '#00C805' : '#EB2E2B', fontFamily: GEIST }}>
+                {fmtPnl(t.pnlUsd)}
               </div>
             </div>
           ))}

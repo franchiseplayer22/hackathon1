@@ -6,8 +6,10 @@ import { C } from '@/constants/tokens'
 import { COIN_LOGO } from '@/components/PostCard'
 import { useTradeSheetStore, type TradeSheetPrefill } from '@/stores/useTradeSheetStore'
 import { usePositionStore } from '@/stores/usePositionStore'
+import { useAuthStore } from '@/stores/useAuthStore'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
+import { COPY_FEE_BPS, computeCopyFeeUsd, recordCopyTrade } from '@/lib/copyFee'
 import {
   buildOpenPosition, executeSignedTx, fetchMarketStats,
   MAX_LEVERAGE, MIN_COLLATERAL_USD, MIN_LEVERAGE,
@@ -114,6 +116,8 @@ function TradeSheetInner({ prefill, onClose }: { prefill: TradeSheetPrefill; onC
 
   const shown = quote ?? est
   const fees = quote ? quote.openFeeUsd + quote.priceImpactFeeUsd : null
+  const copyFeeUsd = computeCopyFeeUsd(shown.sizeUsd, Boolean(from))
+  const username = useAuthStore((s) => s.username)
 
   async function submit() {
     if (!authenticated) { login(); return }
@@ -131,6 +135,19 @@ function TradeSheetInner({ prefill, onClose }: { prefill: TradeSheetPrefill; onC
       setPhase({ kind: 'submitting' })
       const txid = await executeSignedTx(Buffer.from(signed.serialize()).toString('base64'))
       setPhase({ kind: 'done', txid })
+      if (from) {
+        const notional = built.quote.sizeUsd || shown.sizeUsd
+        recordCopyTrade({
+          copier: username,
+          leader: from,
+          kind: 'perp',
+          asset: `${coin}-PERP`,
+          side,
+          notionalUsd: notional,
+          feeUsd: computeCopyFeeUsd(notional, true),
+          txSignature: txid,
+        })
+      }
       refreshPositions(wallet.address)
     } catch (e) {
       setPhase({ kind: 'error', message: e instanceof Error ? e.message : 'Trade failed' })
@@ -292,7 +309,10 @@ function TradeSheetInner({ prefill, onClose }: { prefill: TradeSheetPrefill; onC
               <SummaryRow label="Size" value={fmtUsd(shown.sizeUsd)} />
               <SummaryRow label={quote ? 'Entry' : 'Entry (est.)'} value={fmtPx(shown.entryPx)} />
               <SummaryRow label={quote ? 'Liq. price' : 'Liq. price (est.)'} value={fmtPx(shown.liqPx)} valueColor={SHORT} />
-              {fees != null && <SummaryRow label="Fees" value={fmtUsd(fees)} />}
+              {fees != null && <SummaryRow label="Jupiter fees" value={fmtUsd(fees)} />}
+              {from && copyFeeUsd > 0 && (
+                <SummaryRow label={`yuso routing (${(COPY_FEE_BPS / 100).toFixed(2)}%)`} value={fmtUsd(copyFeeUsd)} />
+              )}
             </div>
 
             {(phase.kind === 'error' || quoteError) && (

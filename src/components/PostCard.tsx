@@ -210,7 +210,10 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
   const username = useAuthStore((s) => s.username)
   const myAvatarUrl = useAuthStore((s) => s.profile.avatarUrl)
   const myPerpPositions = usePositionStore((s) => s.positions)
+  const myClosedTrades = usePositionStore((s) => s.closedTrades)
   const myPredPositions = usePositionStore((s) => s.predPositions)
+  const mySolNetPnl = usePositionStore((s) => s.totalPnlUsd)
+  const myResolvedCount = usePositionStore((s) => s.resolvedCount)
   const posterKey = (post.posterId ?? '').trim().toLowerCase()
   const isMyPost = Boolean(username && username.trim().toLowerCase() === posterKey)
   const cachedAvatar = useFeedStore((s) => s.avatarByUser[posterKey])
@@ -218,11 +221,9 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
   const cachedTierStats = allTierStats[posterKey]
   const avatarUrl = isMyPost && myAvatarUrl ? myAvatarUrl : cachedAvatar
 
-  const mySolNetPnl =
-    myPerpPositions.reduce((s, p) => s + (p.pnlUsd || 0), 0) +
-    myPredPositions.reduce((s, p) => s + (p.pnlUsd || 0), 0)
-  const myResolvedCount = myPredPositions.filter((p) => p.claimed || p.claimable).length
-  const tierStats = isMyPost && (myPerpPositions.length > 0 || myPredPositions.length > 0)
+  const hasAnySolActivity =
+    myPerpPositions.length > 0 || myClosedTrades.length > 0 || myPredPositions.length > 0
+  const tierStats = isMyPost && hasAnySolActivity
     ? { netPnl: mySolNetPnl, resolvedCount: myResolvedCount }
     : cachedTierStats
   const userTier = computeUserTier(tierStats)
@@ -374,6 +375,7 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
               market={market}
               call={call ?? undefined}
               posterHandle={pred ? posterHandle : undefined}
+              positionPubkey={pred?.positionPubkey}
               cardVariant={marketVariant}
             />
           )}

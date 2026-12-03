@@ -24,6 +24,8 @@ export default function ProfileView() {
   const posts = useFeedStore((s) => s.posts)
   const positions = usePositionStore((s) => s.positions)
   const predPositions = usePositionStore((s) => s.predPositions)
+  const netPnl = usePositionStore((s) => s.totalPnlUsd)
+  const resolvedCount = usePositionStore((s) => s.resolvedCount)
   const getLikesByUser = useVoteStore((s) => s.getLikesByUser)
 
   const myPosts = posts
@@ -32,10 +34,6 @@ export default function ProfileView() {
 
   const myLikes = username ? getLikesByUser(username) : []
 
-  const netPnl =
-    positions.reduce((s, p) => s + (p.pnlUsd || 0), 0) +
-    predPositions.reduce((s, p) => s + (p.pnlUsd || 0), 0)
-  const resolvedCount = predPositions.filter((p) => p.claimed || p.claimable).length
   const tierStats = { netPnl, resolvedCount }
   const tier = computeUserTier(tierStats)
 
@@ -112,8 +110,8 @@ export default function ProfileView() {
             <div style={{ fontSize: 11.5, color: C.secondary }}>On-Chain PnL</div>
           </div>
           <div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>{positions.length + predPositions.length}</div>
-            <div style={{ fontSize: 11.5, color: C.secondary }}>Positions</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>{resolvedCount + positions.length + predPositions.filter((p) => p.contracts > 0 && !p.claimed && !p.claimable).length}</div>
+            <div style={{ fontSize: 11.5, color: C.secondary }}>Trades</div>
           </div>
           <div>
             <div style={{ fontSize: 16, fontWeight: 700, color: tier.color }}>{tier.label}</div>

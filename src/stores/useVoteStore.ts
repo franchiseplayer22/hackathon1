@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { supabase } from '@/lib/supabase'
 import { usePositionStore, isLivePred } from '@/stores/usePositionStore'
+import { useFeedStore } from '@/stores/useFeedStore'
 import { MIN_POSITION_USD, canPost } from '@/lib/postGate'
 import { fmtCents } from '@/lib/jupPredict'
 
@@ -99,10 +100,34 @@ export const useVoteStore = create<VoteState>((set, get) => ({
     try {
       const { data, error } = await supabase
         .from('post_votes')
-        .select('post_key, voter_id, value')
+        .select('*')
         .in('post_key', keys)
 
       if (error || !data) return
+
+      const feedPosts = useFeedStore.getState().posts
+      const inferPositionForVoter = (voterId: string): { positionLabel: string; coin?: string; marketId?: string } => {
+        const key = voterId.trim().toLowerCase()
+        const latest = feedPosts.find(
+          (p) => !p.replyTo && (p.posterId ?? '').trim().toLowerCase() === key && (p.jupPosition || p.predPosition),
+        )
+        if (latest?.jupPosition) {
+          const j = latest.jupPosition
+          const px = j.entryPx >= 1000 ? `$${Math.round(j.entryPx).toLocaleString('en-US')}` : `$${j.entryPx.toFixed(2)}`
+          return {
+            positionLabel: `${j.isOpen ? 'holds' : 'closed'} ${j.side === 'long' ? 'Long' : 'Short'} ${j.coin} ${j.leverage}× @ ${px}`,
+            coin: j.coin,
+          }
+        }
+        if (latest?.predPosition) {
+          const pr = latest.predPosition
+          return {
+            positionLabel: `${pr.isOpen ? 'holds' : 'closed'} ${pr.isYes ? 'Yes' : 'No'} @ ${fmtCents(pr.avgPx)}`,
+            marketId: pr.marketId,
+          }
+        }
+        return { positionLabel: 'holds open position' }
+      }
 
       const cleanVoter = voterId?.trim().toLowerCase() ?? null
       const nextTotals: Record<string, number> = { ...get().totals }
@@ -119,18 +144,32 @@ export const useVoteStore = create<VoteState>((set, get) => ({
         nextUpvoters[k] = SEEDED_LIKES[k] ? [...SEEDED_LIKES[k]] : []
       }
 
-      for (const row of data as Array<{ post_key: string; voter_id: string; value: number }>) {
+      for (const row of data as Array<{
+        post_key: string
+        voter_id: string
+        value: number
+        position_label?: string | null
+        coin?: string | null
+        market_id?: string | null
+        created_at?: string | null
+      }>) {
         const val = row.value === 1 ? 1 : row.value === -1 ? -1 : 0
         nextTotals[row.post_key] = (nextTotals[row.post_key] ?? 0) + val
         if (val === 1) {
           nextUps[row.post_key] = (nextUps[row.post_key] ?? 0) + 1
           const existing = nextUpvoters[row.post_key] ?? []
           if (!existing.some((l) => l.voterId.toLowerCase() === row.voter_id.toLowerCase())) {
+            const inferred = row.position_label
+              ? { positionLabel: row.position_label, coin: row.coin ?? undefined, marketId: row.market_id ?? undefined }
+              : inferPositionForVoter(row.voter_id)
             existing.unshift({
               postKey: row.post_key,
               voterId: row.voter_id,
               hasOpenPosition: true,
-              positionLabel: 'verified open position',
+              positionLabel: inferred.positionLabel,
+              coin: inferred.coin,
+              marketId: inferred.marketId,
+              createdAt: row.created_at ?? undefined,
             })
             nextUpvoters[row.post_key] = existing
           }
@@ -253,12 +292,27 @@ export const useVoteStore = create<VoteState>((set, get) => ({
           .eq('post_key', postKey)
           .eq('voter_id', cleanVoter)
       } else {
-        await supabase
+        const likeMeta = nextVote === 1 ? curLikers[0] : null
+        const extended = {
+          post_key: postKey,
+          voter_id: cleanVoter,
+          value: nextVote,
+          // Only save public position metadata for upvotes; dislikes stay strictly anonymous
+          position_label: likeMeta?.positionLabel ?? null,
+          coin: likeMeta?.coin ?? null,
+          market_id: likeMeta?.marketId ?? null,
+        }
+        const { error } = await supabase
           .from('post_votes')
-          .upsert(
-            { post_key: postKey, voter_id: cleanVoter, value: nextVote },
-            { onConflict: 'post_key,voter_id' },
-          )
+          .upsert(extended, { onConflict: 'post_key,voter_id' })
+        if (error) {
+          await supabase
+            .from('post_votes')
+            .upsert(
+              { post_key: postKey, voter_id: cleanVoter, value: nextVote },
+              { onConflict: 'post_key,voter_id' },
+            )
+        }
       }
     } catch {
       // Keep optimistic state if offline

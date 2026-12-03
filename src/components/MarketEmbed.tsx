@@ -1,8 +1,10 @@
 import { useNavigate } from 'react-router-dom'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, ExternalLink } from 'lucide-react'
 import type { MarketRef } from '@/constants/models'
 import type { PredCallStats } from '@/lib/jupPredict'
 import { usePredictSheetStore } from '@/stores/usePredictSheetStore'
+
+const JUP_PREDICT_PROGRAM = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'
 
 const YES_SOLID    = '#15994E'
 const NO_SOLID     = '#C93B44'
@@ -20,6 +22,7 @@ interface Props {
   /** The poster's call on this market, if the post carries one. */
   call?: PredCallStats
   posterHandle?: string
+  positionPubkey?: string
   cardVariant?: MarketVariant
   showTradeButtons?: boolean
 }
@@ -43,7 +46,7 @@ function fmtUsd(v: number): string {
 const cents = (px: number) => `${Math.round(px * 100)}¢`
 
 export default function MarketEmbed({
-  market, call, posterHandle, cardVariant = 'standard', showTradeButtons = true,
+  market, call, posterHandle, positionPubkey, cardVariant = 'standard', showTradeButtons = true,
 }: Props) {
   const navigate = useNavigate()
   const openBet = usePredictSheetStore((s) => s.open)
@@ -98,8 +101,24 @@ export default function MarketEmbed({
           <div style={{ width: 46, height: 46, borderRadius: 9, backgroundColor: '#1E1E24', flexShrink: 0 }} />
         )}
         <div style={{ flex: 1, minWidth: 0 }}>
-          {category && (
-            <div style={{ fontSize: 11, color: '#686870', lineHeight: '14px', marginBottom: 2 }}>{category}</div>
+          {(category || call || positionPubkey) && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+              {category && (
+                <span style={{ fontSize: 11, color: '#686870', lineHeight: '14px' }}>{category}</span>
+              )}
+              {(call || positionPubkey || market.source === 'jup') && (
+                <a
+                  href={`https://solscan.io/account/${positionPubkey || JUP_PREDICT_PROGRAM}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 10.5, color: '#7C7C88', textDecoration: 'none' }}
+                  title="Verify on Solscan"
+                >
+                  Solscan <ExternalLink size={9.5} />
+                </a>
+              )}
+            </div>
           )}
           <div style={{ fontSize: 14, color: '#EDEDF0', fontWeight: 600, lineHeight: '19px', letterSpacing: -0.1 }}>
             {question}
