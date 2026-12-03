@@ -106,7 +106,7 @@ async function discoverAndMatchWithGrok(
   apiKey: string,
   markets: LiveJupMarketSummary[],
 ): Promise<GrokPick[]> {
-  const model = (process.env.XAI_MODEL || 'grok-4-fast').trim()
+  const model = (process.env.XAI_MODEL || 'grok-4.20-0309-non-reasoning').trim()
   const yesterday = new Date(Date.now() - 36 * 3600 * 1000).toISOString().slice(0, 10)
   const marketList = markets
     .slice(0, 40)
