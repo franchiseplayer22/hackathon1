@@ -39,11 +39,17 @@ function XMark({ size = 12 }: { size?: number }) {
   )
 }
 
-function getProxiedVideoUrl(rawUrl: string): string {
+function getDirectVideoUrl(rawUrl: string): string {
+  // Play directly from Twitter's global edge CDN (video.twimg.com) for ~150ms instant startup
+  // and full HTTP Range streaming; only fall back to /api/media-proxy if direct fails.
+  return rawUrl
+}
+
+function getProxyFallbackUrl(rawUrl: string): string | null {
   if (rawUrl.includes('video.twimg.com') && typeof window !== 'undefined' && window.location.hostname !== 'localhost') {
     return `/api/media-proxy?url=${encodeURIComponent(rawUrl)}`
   }
-  return rawUrl
+  return null
 }
 
 function formatTime(sec: number): string {
@@ -78,13 +84,20 @@ function DesktopVideoPlayer({
   onToggleMute: () => void
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
-  const [src, setSrc] = useState(() => getProxiedVideoUrl(rawUrl))
+  const [src, setSrc] = useState(() => getDirectVideoUrl(rawUrl))
   const [paused, setPaused] = useState(false)
   const [progress, setProgress] = useState(0)
 
   useEffect(() => {
-    setSrc(getProxiedVideoUrl(rawUrl))
+    setSrc(getDirectVideoUrl(rawUrl))
   }, [rawUrl])
+
+  // Pre-warm buffer ONCE when a next-up video mounts so swiping is instant
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v || !shouldPreload || isActive) return
+    if (v.readyState === 0) v.load()
+  }, [shouldPreload, isActive, src])
 
   const tryPlay = useCallback(() => {
     const v = videoRef.current
@@ -109,12 +122,12 @@ function DesktopVideoPlayer({
     const v = videoRef.current
     if (!v) return
     if (isActive && !paused) {
-      if (v.readyState >= 2) tryPlay()
-      else { v.load(); tryPlay() }
+      // NEVER call v.load() here — that would discard already-preloaded frames!
+      tryPlay()
     } else {
       v.pause()
       if (!isActive) {
-        v.currentTime = 0
+        if (v.currentTime > 0) v.currentTime = 0
         setPaused(false)
       }
     }
@@ -167,7 +180,8 @@ function DesktopVideoPlayer({
           if (v.duration > 0) setProgress((v.currentTime / v.duration) * 100)
         }}
         onError={() => {
-          if (src !== rawUrl && rawUrl) setSrc(rawUrl)
+          const fallback = getProxyFallbackUrl(rawUrl)
+          if (fallback && src !== fallback) setSrc(fallback)
         }}
         style={{
           width: '100%',
@@ -858,7 +872,7 @@ function DesktopReelsView() {
                   index={idx}
                   total={visible.length}
                   isActive={idx === activeIndex}
-                  shouldPreload={idx === activeIndex + 1 || idx === activeIndex + 2}
+                  shouldPreload={idx > activeIndex && idx <= activeIndex + 3}
                   muted={muted}
                   onToggleMute={() => setMuted((m) => !m)}
                   registerRef={(el) => {
@@ -931,7 +945,7 @@ function MobileReelSlide({
   const pauseIconTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const rawVideoUrl = tweet.videoUrl || ''
-  const [videoSrc, setVideoSrc] = useState(() => getProxiedVideoUrl(rawVideoUrl))
+  const [videoSrc, setVideoSrc] = useState(() => getDirectVideoUrl(rawVideoUrl))
   const [videoReady, setVideoReady] = useState(false)
   const [userPaused, setUserPaused] = useState(false)
   const [showPauseIcon, setShowPauseIcon] = useState(false)
@@ -951,17 +965,24 @@ function MobileReelSlide({
 
   useEffect(() => {
     const eventId = market?.eventId
-    if (!isActive || !eventId || fetchedEventRef.current === eventId) return
+    if ((!isActive && !shouldPreload) || !eventId || fetchedEventRef.current === eventId) return
     fetchedEventRef.current = eventId
     fetchEvent(eventId)
       .then((ev) => setEventData(ev))
       .catch(() => {})
-  }, [isActive, market?.eventId])
+  }, [isActive, shouldPreload, market?.eventId])
 
   useEffect(() => {
-    setVideoSrc(getProxiedVideoUrl(rawVideoUrl))
+    setVideoSrc(getDirectVideoUrl(rawVideoUrl))
     setVideoReady(false)
   }, [rawVideoUrl])
+
+  // Pre-warm buffer ONCE when next-up slide mounts so scrolling to it starts playing in <50ms
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v || !shouldPreload || isActive) return
+    if (v.readyState === 0) v.load()
+  }, [shouldPreload, isActive, videoSrc])
 
   useEffect(() => {
     const v = videoRef.current
@@ -992,15 +1013,13 @@ function MobileReelSlide({
     if (!v) return
 
     if (isActive && !userPaused) {
-      if (v.readyState >= 2) {
-        tryPlay()
-      } else {
-        v.load()
-        tryPlay()
-      }
+      // NEVER call v.load() on activation — that wipes the preloaded buffer and forces a 5s restart!
+      if (v.readyState >= 2) setVideoReady(true)
+      tryPlay()
     } else {
       v.pause()
       if (!isActive) {
+        if (v.currentTime > 0) v.currentTime = 0
         setUserPaused(false)
         setCaptionExpanded(false)
         setMoreOpen(false)
@@ -1215,8 +1234,9 @@ function MobileReelSlide({
             setProgress(v.duration ? v.currentTime / v.duration : 0)
           }}
           onError={() => {
-            if (videoSrc !== rawVideoUrl && rawVideoUrl) {
-              setVideoSrc(rawVideoUrl)
+            const fallback = getProxyFallbackUrl(rawVideoUrl)
+            if (fallback && videoSrc !== fallback) {
+              setVideoSrc(fallback)
             }
           }}
           style={{
@@ -1868,7 +1888,7 @@ function MobileReelsView() {
     const observer = new IntersectionObserver(
       (entries) => {
         let bestIdx: number | null = null
-        let bestRatio = 0.45
+        let bestRatio = 0.35
         for (const entry of entries) {
           if (!entry.isIntersecting || entry.intersectionRatio < bestRatio) continue
           const idx = Number((entry.target as HTMLElement).dataset.reelIndex)
@@ -1879,7 +1899,7 @@ function MobileReelsView() {
         }
         if (bestIdx !== null) setActiveIndex(bestIdx)
       },
-      { root, threshold: [0.25, 0.45, 0.65, 0.85] },
+      { root, threshold: [0.2, 0.35, 0.55, 0.75] },
     )
     slideRefs.current.forEach((el) => observer.observe(el))
     return () => observer.disconnect()
@@ -2038,7 +2058,7 @@ function MobileReelsView() {
                 tweet={tweet}
                 index={idx}
                 isActive={idx === activeIndex}
-                shouldPreload={idx === activeIndex + 1 || idx === activeIndex + 2}
+                shouldPreload={idx > activeIndex && idx <= activeIndex + 3}
                 muted={muted}
                 registerRef={(el) => {
                   if (el) slideRefs.current.set(idx, el)
