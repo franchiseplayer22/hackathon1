@@ -380,73 +380,81 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
             />
           )}
 
-          {/* Action row */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, paddingLeft: 2, paddingRight: 2 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <VoteArrow
-                  direction="up"
-                  active={myVote === 1}
-                  color={UP_COLOR}
-                  size={21}
-                  onPress={async () => {
-                    if (!username) { navigate('/login'); return }
-                    const res = await castVote(postKey, username, 1, { coin: jup?.coin, marketId: pred?.marketId })
-                    if (!res.ok && res.reason) { setVoteGateMsg(res.reason); window.setTimeout(() => setVoteGateMsg(null), 4000) }
-                    else setVoteGateMsg(null)
-                  }}
-                />
-                <span style={{ fontSize: 14, fontWeight: 600, color: scoreColor, minWidth: 14, textAlign: 'center', fontFamily: GEIST }}>
-                  {total.toLocaleString()}
-                </span>
-                <div style={{ width: 1, height: 14, backgroundColor: 'rgba(255,255,255,0.14)' }} />
-                <VoteArrow
-                  direction="down"
-                  active={myVote === -1}
-                  color={DOWN_COLOR}
-                  size={21}
-                  onPress={async () => {
-                    if (!username) { navigate('/login'); return }
-                    const res = await castVote(postKey, username, -1, { coin: jup?.coin, marketId: pred?.marketId })
-                    if (!res.ok && res.reason) { setVoteGateMsg(res.reason); window.setTimeout(() => setVoteGateMsg(null), 4000) }
-                    else setVoteGateMsg(null)
-                  }}
-                />
-              </div>
-              <button
-                onClick={(e) => { e.stopPropagation(); navigate(`/post/${post.no}`) }}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 7, padding: 0 }}
-              >
-                <CommentIcon size={20} color="#9A9AA4" />
-                <span style={{ fontSize: 14, fontWeight: 600, color: '#B8B8C2' }}>
-                  {post.replyCount >= 1000 ? `${(post.replyCount / 1000).toFixed(1)}k` : post.replyCount}
-                </span>
-              </button>
-              {jup && tradeCoin && isJupCoin(tradeCoin) && (
-                <div style={{ display: 'flex', gap: 8 }}>
-                  {(['long', 'short'] as const).map((side) => (
-                    <button
-                      key={side}
-                      className="side-pill"
-                      title={`${side === 'long' ? 'Long' : 'Short'} ${tradeCoin} ${jup.leverage}×`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        openTrade({ coin: tradeCoin, side, leverage: jup.leverage, from: posterHandle })
+          {/* Action row — strictly aligned under the position box */}
+          {(() => {
+            const jupCoin = jup && tradeCoin && isJupCoin(tradeCoin) ? tradeCoin : null
+            const hasSidePills = jupCoin !== null
+            return (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 12, width: '100%', minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: hasSidePills ? 12 : 20, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: hasSidePills ? 6 : 8 }}>
+                    <VoteArrow
+                      direction="up"
+                      active={myVote === 1}
+                      color={UP_COLOR}
+                      size={hasSidePills ? 19 : 21}
+                      onPress={async () => {
+                        if (!username) { navigate('/login'); return }
+                        const res = await castVote(postKey, username, 1, { coin: jup?.coin, marketId: pred?.marketId })
+                        if (!res.ok && res.reason) { setVoteGateMsg(res.reason); window.setTimeout(() => setVoteGateMsg(null), 4000) }
+                        else setVoteGateMsg(null)
                       }}
-                    >
-                      {side === 'long' ? 'Long' : 'Short'}
-                    </button>
-                  ))}
+                    />
+                    <span style={{ fontSize: 13.5, fontWeight: 600, color: scoreColor, minWidth: 12, textAlign: 'center', fontFamily: GEIST }}>
+                      {total.toLocaleString()}
+                    </span>
+                    <div style={{ width: 1, height: 13, backgroundColor: 'rgba(255,255,255,0.14)' }} />
+                    <VoteArrow
+                      direction="down"
+                      active={myVote === -1}
+                      color={DOWN_COLOR}
+                      size={hasSidePills ? 19 : 21}
+                      onPress={async () => {
+                        if (!username) { navigate('/login'); return }
+                        const res = await castVote(postKey, username, -1, { coin: jup?.coin, marketId: pred?.marketId })
+                        if (!res.ok && res.reason) { setVoteGateMsg(res.reason); window.setTimeout(() => setVoteGateMsg(null), 4000) }
+                        else setVoteGateMsg(null)
+                      }}
+                    />
+                  </div>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); navigate(`/post/${post.no}`) }}
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, padding: 0, flexShrink: 0 }}
+                  >
+                    <CommentIcon size={hasSidePills ? 18 : 20} color="#9A9AA4" />
+                    <span style={{ fontSize: 13.5, fontWeight: 600, color: '#B8B8C2' }}>
+                      {post.replyCount >= 1000 ? `${(post.replyCount / 1000).toFixed(1)}k` : post.replyCount}
+                    </span>
+                  </button>
                 </div>
-              )}
-            </div>
-            <button
-              onClick={(e) => { e.stopPropagation(); navigator.share?.({ url: window.location.origin + `/post/${post.no}` }).catch(() => {}) }}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2 }}
-            >
-              <Share2 size={18} color="#9A9AA4" />
-            </button>
-          </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                  {jupCoin && jup && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {(['long', 'short'] as const).map((side) => (
+                        <button
+                          key={side}
+                          className="side-pill"
+                          title={`${side === 'long' ? 'Long' : 'Short'} ${jupCoin} ${jup.leverage}×`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            openTrade({ coin: jupCoin, side, leverage: jup.leverage, from: posterHandle })
+                          }}
+                        >
+                          {side === 'long' ? 'Long' : 'Short'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); navigator.share?.({ url: window.location.origin + `/post/${post.no}` }).catch(() => {}) }}
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, flexShrink: 0 }}
+                  >
+                    <Share2 size={17} color="#9A9AA4" />
+                  </button>
+                </div>
+              </div>
+            )
+          })()}
 
           {/* Tier consensus + public likers trigger */}
           {(upCount > 0 || downCount > 0 || publicLikes.length > 0) && (
