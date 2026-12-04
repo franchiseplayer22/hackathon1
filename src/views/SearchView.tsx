@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, X } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { fetchEvents, searchEvents, yesProbability, type PredEvent } from '@/lib/jupPredict'
+import { COIN_LOGO } from '@/components/PostCard'
 
 interface MarketSearchResult { id: string; slug: string; title: string; imageUrl: string | null; probability: number | null; volume: number }
 
@@ -110,8 +111,32 @@ export default function SearchView() {
         </div>
       ) : tab === 'markets' ? (
         <div>
+          {!query && (
+            <div style={{ padding: '14px 16px 8px' }}>
+              <div className="trade-label" style={{ marginBottom: 8 }}>Jupiter Perps · Live Charts</div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {(['SOL', 'ETH', 'BTC'] as const).map((coin) => (
+                  <button
+                    key={coin}
+                    type="button"
+                    onClick={() => navigate(`/perp/${coin}`)}
+                    className="pressable"
+                    style={{
+                      flex: 1, height: 42, borderRadius: 12,
+                      background: '#0D0D10', border: `1px solid ${C.divider}`,
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+                      color: '#fff', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+                    }}
+                  >
+                    {COIN_LOGO[coin] && <img src={COIN_LOGO[coin]} alt={coin} style={{ width: 18, height: 18, borderRadius: '50%' }} />}
+                    <span>{coin}-PERP</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {!query && trending.length > 0 && (
-            <div className="trade-label" style={{ padding: '14px 16px 4px' }}>Trending on Jupiter</div>
+            <div className="trade-label" style={{ padding: '12px 16px 4px' }}>Trending on Jupiter</div>
           )}
           {(query ? markets : trending).map((m) => (
             <button

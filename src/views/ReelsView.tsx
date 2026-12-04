@@ -224,26 +224,44 @@ function DesktopVideoPlayer({
       )}
 
       <button
-        onClick={(e) => { e.stopPropagation(); onToggleMute() }}
-        aria-label={muted ? 'Unmute' : 'Mute'}
+        onClick={(e) => {
+          e.stopPropagation()
+          const nextMuted = !muted
+          const v = videoRef.current
+          if (v) {
+            v.defaultMuted = nextMuted
+            v.muted = nextMuted
+            v.volume = 1
+            if (!nextMuted && v.paused && !paused) {
+              v.play().catch(() => {})
+            }
+          }
+          onToggleMute()
+        }}
+        aria-label={muted ? 'Unmute video' : 'Mute video'}
+        title={muted ? 'Unmute (M)' : 'Mute (M)'}
         style={{
           position: 'absolute',
           right: 10,
           bottom: 12,
-          width: 34,
-          height: 34,
-          borderRadius: '50%',
-          backgroundColor: 'rgba(0,0,0,0.68)',
+          height: 32,
+          padding: muted ? '0 11px' : '0 9px',
+          borderRadius: 999,
+          backgroundColor: 'rgba(0,0,0,0.74)',
           backdropFilter: 'blur(8px)',
-          border: '1px solid rgba(255,255,255,0.16)',
+          border: '1px solid rgba(255,255,255,0.2)',
           color: '#fff',
-          display: 'flex',
+          display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
+          gap: 5,
+          fontSize: 11.5,
+          fontWeight: 600,
           cursor: 'pointer',
         }}
       >
-        {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+        {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+        {muted && <span>Unmute</span>}
       </button>
 
       <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 2.5, backgroundColor: 'rgba(255,255,255,0.14)' }}>
@@ -669,17 +687,32 @@ function DesktopReelsView() {
     el.scrollBy({ top: dir * el.clientHeight, behavior: 'smooth' })
   }
 
+  const handleToggleDesktopMute = useCallback(() => {
+    setMuted((prev) => {
+      const nextMuted = !prev
+      const root = scrollerRef.current
+      if (root) {
+        root.querySelectorAll('video').forEach((v) => {
+          v.defaultMuted = nextMuted
+          v.muted = nextMuted
+          v.volume = 1
+        })
+      }
+      return nextMuted
+    })
+  }, [])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
       if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); stepReel(1) }
       if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); stepReel(-1) }
-      if (e.key === 'm' || e.key === 'M') setMuted((m) => !m)
+      if (e.key === 'm' || e.key === 'M') handleToggleDesktopMute()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [handleToggleDesktopMute])
 
   async function handleImport(e: React.FormEvent) {
     e.preventDefault()
@@ -752,6 +785,26 @@ function DesktopReelsView() {
           })}
 
           <div style={{ flex: 1, minWidth: 6 }} />
+
+          <button
+            onClick={handleToggleDesktopMute}
+            title={muted ? 'Unmute videos (M)' : 'Mute videos (M)'}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 5,
+              background: !muted ? 'rgba(255,255,255,0.14)' : 'transparent',
+              border: `1px solid ${!muted ? 'rgba(255,255,255,0.32)' : C.divider}`,
+              borderRadius: 999,
+              padding: '4px 10px',
+              fontSize: 11.5,
+              fontWeight: 600,
+              color: !muted ? '#fff' : C.secondary,
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            {muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+            {muted ? 'Muted' : 'Sound'}
+          </button>
 
           <button
             onClick={() => { setVideosOnly((v) => !v); setActiveIndex(0); scrollerRef.current?.scrollTo({ top: 0 }) }}
@@ -885,7 +938,7 @@ function DesktopReelsView() {
                   isActive={idx === activeIndex}
                   shouldPreload={idx > activeIndex && idx <= activeIndex + 3}
                   muted={muted}
-                  onToggleMute={() => setMuted((m) => !m)}
+                  onToggleMute={handleToggleDesktopMute}
                   registerRef={(el) => {
                     if (el) slideRefs.current.set(idx, el)
                     else slideRefs.current.delete(idx)

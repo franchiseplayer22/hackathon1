@@ -14,6 +14,7 @@ import ProfileView from '@/views/ProfileView'
 import ReelsView from '@/views/ReelsView'
 import ThreadDetailView from '@/views/ThreadDetailView'
 import MarketView from '@/views/MarketView'
+import PerpView from '@/views/PerpView'
 import PostDetailView from '@/views/PostDetailView'
 import PublicProfileView from '@/views/PublicProfileView'
 import LoginView from '@/views/LoginView'
@@ -110,6 +111,7 @@ export default function App() {
           <Route path="wallet" element={<Navigate to="/profile?tab=wallet" replace />} />
           <Route path="thread/:slug" element={<ThreadDetailView />} />
           <Route path="market/:slug" element={<MarketView />} />
+          <Route path="perp/:coin" element={<PerpView />} />
           <Route path="post/:no" element={<PostDetailView />} />
           <Route path="profile/:username" element={<PublicProfileView />} />
         </Route>

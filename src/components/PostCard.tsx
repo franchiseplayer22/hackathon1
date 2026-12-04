@@ -99,6 +99,7 @@ export function relativeTime(d: Date | string): string {
 type MarketVariant = 'standard' | 'chrome' | 'rekt'
 
 function JupPerpEmbed({ hl, cardVariant }: { hl: NonNullable<Post['jupPosition']>; cardVariant: MarketVariant }) {
+  const navigate = useNavigate()
   const isLong = hl.side === 'long'
   const sideColor = isLong ? HL_LONG_COLOR : HL_SHORT_COLOR
   const absSz = Math.abs(hl.sz)
@@ -113,13 +114,20 @@ function JupPerpEmbed({ hl, cardVariant }: { hl: NonNullable<Post['jupPosition']
       : hl.entryPx * (1 + 1 / hl.leverage)
     : null)
 
-  const logoUrl = COIN_LOGO[hl.coin.toUpperCase()]
+  const coinUpper = hl.coin.toUpperCase()
+  const logoUrl = COIN_LOGO[coinUpper]
 
   const variantClass = cardVariant === 'chrome' ? 'chrome-card' : cardVariant === 'rekt' ? 'rekt-card' : 'standard-card'
 
   return (
     <div
-      title="Open post"
+      onClick={(e) => {
+        if (isJupCoin(coinUpper)) {
+          e.stopPropagation()
+          navigate(`/perp/${coinUpper}`)
+        }
+      }}
+      title={isJupCoin(coinUpper) ? `View ${coinUpper}-PERP chart` : 'Open post'}
       className={`pressable ${variantClass}`}
       style={{ backgroundColor: cardVariant === 'standard' ? '#0D0D10' : undefined, borderRadius: 12, marginTop: 10, overflow: 'hidden', cursor: 'pointer' }}
     >

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { usePrivy } from '@privy-io/react-auth'
 import { VersionedTransaction } from '@solana/web3.js'
-import { X, ArrowUpRight, ExternalLink } from 'lucide-react'
+import { X, ArrowUpRight, ExternalLink, CandlestickChart } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { COIN_LOGO } from '@/components/PostCard'
+import PerpCandleChart from '@/components/PerpCandleChart'
 import { useTradeSheetStore, type TradeSheetPrefill } from '@/stores/useTradeSheetStore'
 import { usePositionStore } from '@/stores/usePositionStore'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -53,12 +55,14 @@ export default function TradeSheet() {
 }
 
 function TradeSheetInner({ prefill, onClose }: { prefill: TradeSheetPrefill; onClose: () => void }) {
+  const navigate = useNavigate()
   const isDesktop = useIsDesktop()
   const { authenticated, login, connectWallet } = usePrivy()
   const wallet = useActiveSolanaWallet()
   const refreshPositions = usePositionStore((s) => s.refresh)
 
   const { coin, from } = prefill
+  const [showChart, setShowChart] = useState(true)
   const [side, setSide] = useState(prefill.side)
   const [leverage, setLeverage] = useState(clampLev(prefill.leverage || 5))
   const [amountStr, setAmountStr] = useState('25')
@@ -170,10 +174,10 @@ function TradeSheetInner({ prefill, onClose }: { prefill: TradeSheetPrefill; onC
   return (
     <div className={isDesktop ? 'modal-center-overlay' : 'modal-overlay'} onClick={busy ? undefined : onClose}>
       <div
-        className="bottom-sheet fade-in"
+        className="bottom-sheet fade-in no-scrollbar"
         style={isDesktop
-          ? { width: 440, maxWidth: 'calc(100vw - 32px)', padding: 20, borderRadius: 18, border: `1px solid ${C.divider}` }
-          : { width: '100%', maxWidth: 430, padding: '16px 16px calc(20px + var(--safe-bottom))' }}
+          ? { width: 456, maxWidth: 'calc(100vw - 32px)', maxHeight: '92dvh', overflowY: 'auto', padding: 20, borderRadius: 18, border: `1px solid ${C.divider}` }
+          : { width: '100%', maxWidth: 430, maxHeight: '92dvh', overflowY: 'auto', padding: '16px 16px calc(20px + var(--safe-bottom))' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -192,10 +196,43 @@ function TradeSheetInner({ prefill, onClose }: { prefill: TradeSheetPrefill; onC
               )}
             </div>
           </div>
+          <button
+            type="button"
+            title={showChart ? 'Hide chart' : 'Show live chart'}
+            onClick={() => setShowChart((v) => !v)}
+            style={{
+              height: 30, padding: '0 9px', borderRadius: 999,
+              background: showChart ? 'rgba(255,255,255,0.12)' : 'transparent',
+              border: `1px solid ${C.divider}`,
+              color: showChart ? '#fff' : C.secondary,
+              display: 'inline-flex', alignItems: 'center', gap: 4,
+              fontSize: 11.5, fontWeight: 600, cursor: 'pointer',
+            }}
+          >
+            <CandlestickChart size={14} />
+          </button>
+          <button
+            type="button"
+            title="Open full chart"
+            onClick={() => { onClose(); navigate(`/perp/${coin}`) }}
+            style={{
+              height: 30, padding: '0 10px', borderRadius: 999,
+              background: 'transparent', border: `1px solid ${C.divider}`,
+              color: C.secondary, fontSize: 11.5, fontWeight: 600, cursor: 'pointer',
+            }}
+          >
+            Full ↗
+          </button>
           <button onClick={onClose} disabled={busy} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}>
             <X size={20} color={C.secondary} />
           </button>
         </div>
+
+        {showChart && phase.kind !== 'done' && (
+          <div style={{ marginTop: 12 }}>
+            <PerpCandleChart coin={coin} livePrice={stats?.price} compact height={154} />
+          </div>
+        )}
 
         {from && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 12, fontSize: 12.5, color: C.secondary }}>

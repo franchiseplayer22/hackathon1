@@ -35,7 +35,7 @@ function MobileShell() {
   const { pathname } = useLocation()
 
   const isReels = pathname === '/reels' || pathname.startsWith('/reels/')
-  const isMarket = pathname.startsWith('/market/')
+  const isMarket = pathname.startsWith('/market/') || pathname.startsWith('/perp/')
 
   return (
     <div className="app-shell" style={{ position: 'relative', background: isReels ? '#000' : undefined }}>
