@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePrivy } from '@privy-io/react-auth'
 import { VersionedTransaction } from '@solana/web3.js'
-import { X, ArrowUpRight, ExternalLink, AlertTriangle } from 'lucide-react'
+import { X, ArrowUpRight, ExternalLink, AlertTriangle, ChevronDown } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { usePredictSheetStore, type PredictSheetPrefill } from '@/stores/usePredictSheetStore'
 import { usePositionStore } from '@/stores/usePositionStore'
@@ -51,7 +51,10 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   const wallet = useActiveSolanaWallet()
   const refreshPositions = usePositionStore((s) => s.refresh)
 
-  const { marketId, from } = prefill
+  const { from } = prefill
+  const [activeMarketId, setActiveMarketId] = useState(prefill.marketId)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const pillRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const [isYes, setIsYes] = useState(prefill.isYes)
   const [amountStr, setAmountStr] = useState('10')
   const [market, setMarket] = useState<PredMarket | null>(null)
@@ -76,21 +79,47 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   useEffect(() => {
     const ctrl = new AbortController()
     const load = () => {
-      fetchMarket(marketId, ctrl.signal)
+      fetchMarket(activeMarketId, ctrl.signal)
         .then((m) => {
+          if (ctrl.signal.aborted) return
           setMarket(m)
           setLoadError(null)
-          if (m.eventId) fetchEvent(m.eventId).then(setEvent).catch(() => {})
+          if (m.eventId) fetchEvent(m.eventId).then((ev) => { if (!ctrl.signal.aborted) setEvent(ev) }).catch(() => {})
         })
         .catch((e) => { if (!ctrl.signal.aborted) setLoadError(e instanceof Error ? e.message : 'Market unavailable') })
-      fetchOrderbook(marketId, ctrl.signal)
+      fetchOrderbook(activeMarketId, ctrl.signal)
         .then((ob) => { if (!ctrl.signal.aborted && ob) setOrderbook(ob) })
         .catch(() => {})
     }
     load()
     const id = setInterval(load, 15_000)
     return () => { ctrl.abort(); clearInterval(id) }
-  }, [marketId])
+  }, [activeMarketId])
+
+  const submarkets = useMemo(() => {
+    if (!event || event.markets.length <= 1) return []
+    return event.markets
+      .filter((m) => m.status === 'open' || m.marketId === activeMarketId)
+      .sort((a, b) => (b.buyYes || b.sellYes || 0) - (a.buyYes || a.sellYes || 0))
+  }, [event, activeMarketId])
+
+  useEffect(() => {
+    const el = pillRefs.current[activeMarketId]
+    if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
+  }, [activeMarketId, submarkets.length])
+
+  function selectSubmarket(m: PredMarket) {
+    if (busy) return
+    setPickerOpen(false)
+    if (m.marketId === activeMarketId) return
+    setActiveMarketId(m.marketId)
+    setMarket(m)
+    setOrderbook(null)
+    setQuote(null)
+    setQuoteError(null)
+    setLoadError(null)
+    setPhase({ kind: 'idle' })
+  }
 
   useEffect(() => {
     if (!wallet?.address) { setUsdcBalance(null); return }
@@ -114,12 +143,12 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
     if (!wallet || belowMin || !tradable || blockedByLiquidity || phase.kind === 'done') return
     const ctrl = new AbortController()
     const t = setTimeout(() => {
-      buildBuyOrder({ ownerPubkey: wallet.address, marketId, isYes, amountUsd: amount }, ctrl.signal)
+      buildBuyOrder({ ownerPubkey: wallet.address, marketId: activeMarketId, isYes, amountUsd: amount }, ctrl.signal)
         .then((b) => setQuote(b.quote))
         .catch((e) => { if (!ctrl.signal.aborted) setQuoteError(e instanceof Error ? e.message : 'Quote failed') })
     }, 400)
     return () => { ctrl.abort(); clearTimeout(t) }
-  }, [wallet?.address, marketId, isYes, amount, tradable, blockedByLiquidity])
+  }, [wallet?.address, activeMarketId, isYes, amount, tradable, blockedByLiquidity])
 
   const estContracts = quote?.contracts ?? (liquidity && liquidity.estContracts > 0 ? liquidity.estContracts : (price > 0 ? amount / price : 0))
   const payout = quote?.payoutUsd || estContracts
@@ -134,7 +163,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
     try {
       setPhase({ kind: 'signing' })
       // Rebuild right before signing so the blockhash and price are fresh.
-      const built = await buildBuyOrder({ ownerPubkey: wallet.address, marketId, isYes, amountUsd: amount })
+      const built = await buildBuyOrder({ ownerPubkey: wallet.address, marketId: activeMarketId, isYes, amountUsd: amount })
       const tx = VersionedTransaction.deserialize(Buffer.from(built.transaction, 'base64'))
       const signed = await wallet.signTransaction(tx)
       setPhase({ kind: 'submitting' })
@@ -145,7 +174,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
           copier: username,
           leader: from,
           kind: 'pred',
-          asset: marketId,
+          asset: activeMarketId,
           side: isYes ? 'yes' : 'no',
           notionalUsd: amount,
           feeUsd: computeCopyFeeUsd(amount, true),
@@ -197,10 +226,10 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   return (
     <div className={isDesktop ? 'modal-center-overlay' : 'modal-overlay'} onClick={busy ? undefined : onClose}>
       <div
-        className="bottom-sheet fade-in"
+        className="bottom-sheet fade-in no-scrollbar"
         style={isDesktop
-          ? { width: 440, maxWidth: 'calc(100vw - 32px)', padding: 20, borderRadius: 18, border: `1px solid ${C.divider}` }
-          : { width: '100%', maxWidth: 430, padding: '16px 16px calc(20px + var(--safe-bottom))' }}
+          ? { width: 440, maxWidth: 'calc(100vw - 32px)', maxHeight: '90dvh', overflowY: 'auto', padding: 20, borderRadius: 18, border: `1px solid ${C.divider}` }
+          : { width: '100%', maxWidth: 430, maxHeight: '90dvh', overflowY: 'auto', padding: '16px 16px calc(20px + var(--safe-bottom))' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -210,12 +239,119 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 15, fontWeight: 700, color: '#fff', lineHeight: '19px' }} className="line-clamp-2">{title}</div>
-            {subtitle && <div style={{ fontSize: 13, color: C.secondary, marginTop: 2 }}>{subtitle}</div>}
+            {subtitle && submarkets.length > 1 ? (
+              <button
+                type="button"
+                onClick={() => !busy && setPickerOpen((v) => !v)}
+                disabled={busy}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 3, maxWidth: '100%',
+                  padding: 0, background: 'none', border: 'none', cursor: busy ? 'default' : 'pointer',
+                  fontSize: 13, fontWeight: 500, color: '#D1D1D6', fontFamily: 'inherit', textAlign: 'left',
+                }}
+              >
+                <span className="truncate">{subtitle}</span>
+                <ChevronDown
+                  size={14}
+                  color={C.secondary}
+                  style={{ flexShrink: 0, transform: pickerOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.16s ease' }}
+                />
+                <span style={{ fontSize: 11.5, color: C.secondary, flexShrink: 0 }}>· {submarkets.length}</span>
+              </button>
+            ) : subtitle ? (
+              <div style={{ fontSize: 13, color: C.secondary, marginTop: 2 }}>{subtitle}</div>
+            ) : null}
           </div>
           <button onClick={onClose} disabled={busy} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}>
             <X size={20} color={C.secondary} />
           </button>
         </div>
+
+        {/* Quick submarket switcher (multi-outcome events) */}
+        {submarkets.length > 1 && phase.kind !== 'done' && (
+          pickerOpen ? (
+            <div
+              className="no-scrollbar"
+              style={{
+                marginTop: 12, maxHeight: 224, overflowY: 'auto',
+                display: 'flex', flexDirection: 'column', gap: 8,
+              }}
+            >
+              {submarkets.map((m) => {
+                const active = m.marketId === activeMarketId
+                const px = m.buyYes || m.sellYes || 0
+                return (
+                  <button
+                    key={m.marketId}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => selectSubmarket(m)}
+                    style={{
+                      display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
+                      width: '100%', minHeight: 48, padding: '8px 12px', borderRadius: 12,
+                      background: active ? 'rgba(0, 200, 5, 0.08)' : 'transparent',
+                      border: active ? '1.5px solid #00C805' : '1px solid rgba(255, 255, 255, 0.22)',
+                      cursor: busy ? 'default' : 'pointer', fontFamily: 'inherit', textAlign: 'left',
+                    }}
+                  >
+                    <span style={{ fontSize: 14, fontWeight: 600, color: '#fff', flex: 1, minWidth: 0 }} className="truncate">
+                      {m.title}
+                    </span>
+                    <span
+                      style={{
+                        flexShrink: 0, minWidth: 46, height: 28, padding: '0 10px', borderRadius: 999,
+                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                        border: '1.5px solid #00C805', background: 'transparent',
+                        fontSize: 13, fontWeight: 700, color: '#00C805', fontFamily: GEIST,
+                      }}
+                    >
+                      {px > 0 ? fmtCents(px) : '—'}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <div
+              className="no-scrollbar"
+              style={{
+                display: 'flex', alignItems: 'center', gap: 6, marginTop: 12,
+                overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 1,
+              }}
+            >
+              {submarkets.map((m) => {
+                const active = m.marketId === activeMarketId
+                const px = m.buyYes || m.sellYes || 0
+                return (
+                  <button
+                    key={m.marketId}
+                    ref={(el) => { pillRefs.current[m.marketId] = el }}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => selectSubmarket(m)}
+                    style={{
+                      flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6,
+                      height: 32, padding: '0 11px', borderRadius: 999,
+                      border: active ? '1.5px solid #00C805' : '1px solid rgba(255, 255, 255, 0.16)',
+                      background: active ? 'rgba(0, 200, 5, 0.10)' : 'rgba(255, 255, 255, 0.03)',
+                      color: active ? '#fff' : '#D1D1D6',
+                      fontSize: 12.5, fontWeight: active ? 650 : 500, fontFamily: 'inherit',
+                      cursor: busy ? 'default' : 'pointer', whiteSpace: 'nowrap',
+                      transition: 'border-color 0.12s ease, background-color 0.12s ease',
+                    }}
+                  >
+                    <span style={{ maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.title}</span>
+                    {px > 0 && (
+                      <span style={{ fontSize: 12, fontWeight: 700, color: active ? '#00C805' : C.secondary, fontFamily: GEIST }}>
+                        {fmtCents(px)}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          )
+        )}
 
         {from && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 12, fontSize: 12.5, color: C.secondary }}>
