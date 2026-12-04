@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { usePrivy } from '@privy-io/react-auth'
 import { VersionedTransaction } from '@solana/web3.js'
-import { X, ArrowUpRight, ExternalLink, AlertTriangle, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
+import { X, ArrowUpRight, ExternalLink, AlertTriangle, ChevronDown } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { usePredictSheetStore, type PredictSheetPrefill } from '@/stores/usePredictSheetStore'
 import { usePositionStore } from '@/stores/usePositionStore'
@@ -89,7 +89,6 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   const dragRef = useRef<{ active: boolean; startX: number; startLeft: number; moved: boolean }>({
     active: false, startX: 0, startLeft: 0, moved: false,
   })
-  const [scrollEdges, setScrollEdges] = useState<{ left: boolean; right: boolean }>({ left: false, right: false })
   const [isYes, setIsYes] = useState(prefill.isYes)
   const [amountStr, setAmountStr] = useState('10')
   const [market, setMarket] = useState<PredMarket | null>(null)
@@ -138,18 +137,9 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
       .sort((a, b) => (b.buyYes || b.sellYes || 0) - (a.buyYes || a.sellYes || 0))
   }, [event, activeMarketId])
 
-  const updateScrollEdges = useCallback(() => {
-    const el = stripRef.current
-    if (!el) return
-    const left = el.scrollLeft > 4
-    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
-    setScrollEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
-  }, [])
-
   useEffect(() => {
     const el = stripRef.current
     if (!el || pickerOpen) return
-    updateScrollEdges()
     const onWheel = (e: WheelEvent) => {
       if (el.scrollWidth <= el.clientWidth) return
       if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -158,25 +148,13 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
       }
     }
     el.addEventListener('wheel', onWheel, { passive: false })
-    window.addEventListener('resize', updateScrollEdges)
-    return () => {
-      el.removeEventListener('wheel', onWheel)
-      window.removeEventListener('resize', updateScrollEdges)
-    }
-  }, [submarkets.length, pickerOpen, updateScrollEdges])
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [submarkets.length, pickerOpen])
 
   useEffect(() => {
     const el = pillRefs.current[activeMarketId]
     if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
-    const t = setTimeout(updateScrollEdges, 220)
-    return () => clearTimeout(t)
-  }, [activeMarketId, submarkets.length, updateScrollEdges])
-
-  function nudgeStrip(dir: -1 | 1) {
-    const el = stripRef.current
-    if (!el) return
-    el.scrollBy({ left: dir * 180, behavior: 'smooth' })
-  }
+  }, [activeMarketId, submarkets.length])
 
   function selectSubmarket(m: PredMarket) {
     if (busy || dragRef.current.moved) return
@@ -382,100 +360,63 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
               })}
             </div>
           ) : (
-            <div style={{ position: 'relative', marginTop: 12 }}>
-              <div
-                ref={stripRef}
-                className="no-scrollbar"
-                onScroll={updateScrollEdges}
-                onPointerDown={(e) => {
-                  if (e.pointerType !== 'mouse' || !stripRef.current) return
-                  dragRef.current = { active: true, startX: e.clientX, startLeft: stripRef.current.scrollLeft, moved: false }
-                }}
-                onPointerMove={(e) => {
-                  if (!dragRef.current.active || !stripRef.current) return
-                  const dx = e.clientX - dragRef.current.startX
-                  if (Math.abs(dx) > 4) dragRef.current.moved = true
-                  if (dragRef.current.moved) {
-                    stripRef.current.scrollLeft = dragRef.current.startLeft - dx
-                  }
-                }}
-                onPointerUp={() => {
-                  dragRef.current.active = false
-                  requestAnimationFrame(() => { dragRef.current.moved = false })
-                }}
-                onPointerCancel={() => { dragRef.current.active = false; dragRef.current.moved = false }}
-                onPointerLeave={() => { dragRef.current.active = false }}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 6,
-                  overflowX: 'auto', WebkitOverflowScrolling: 'touch',
-                  paddingLeft: scrollEdges.left ? 4 : 0,
-                  paddingRight: scrollEdges.right ? 28 : 0,
-                  paddingBottom: 1,
-                  cursor: 'grab',
-                  userSelect: 'none',
-                }}
-              >
-                {submarkets.map((m) => {
-                  const active = m.marketId === activeMarketId
-                  const px = m.buyYes || m.sellYes || 0
-                  return (
-                    <button
-                      key={m.marketId}
-                      ref={(el) => { pillRefs.current[m.marketId] = el }}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => selectSubmarket(m)}
-                      style={{
-                        flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6,
-                        height: 32, padding: '0 11px', borderRadius: 999,
-                        border: active ? '1.5px solid #00C805' : '1px solid rgba(255, 255, 255, 0.16)',
-                        background: active ? 'rgba(0, 200, 5, 0.10)' : 'rgba(255, 255, 255, 0.03)',
-                        color: active ? '#fff' : '#D1D1D6',
-                        fontSize: 12.5, fontWeight: active ? 650 : 500, fontFamily: 'inherit',
-                        cursor: busy ? 'default' : 'pointer', whiteSpace: 'nowrap',
-                        transition: 'border-color 0.12s ease, background-color 0.12s ease',
-                      }}
-                    >
-                      <span style={{ maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.title}</span>
-                      {px > 0 && (
-                        <span style={{ fontSize: 12, fontWeight: 700, color: active ? '#00C805' : C.secondary, fontFamily: GEIST }}>
-                          {fmtCents(px)}
-                        </span>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-              {scrollEdges.left && (
-                <button
-                  type="button"
-                  aria-label="Scroll left"
-                  onClick={() => nudgeStrip(-1)}
-                  style={{
-                    position: 'absolute', left: 0, top: 0, bottom: 0, width: 34,
-                    display: 'flex', alignItems: 'center', justifyContent: 'flex-start',
-                    paddingLeft: 2, border: 'none', cursor: 'pointer',
-                    background: 'linear-gradient(to right, #141414 48%, rgba(20, 20, 20, 0))',
-                  }}
-                >
-                  <ChevronLeft size={16} color="#D1D1D6" />
-                </button>
-              )}
-              {scrollEdges.right && (
-                <button
-                  type="button"
-                  aria-label="Scroll right"
-                  onClick={() => nudgeStrip(1)}
-                  style={{
-                    position: 'absolute', right: 0, top: 0, bottom: 0, width: 38,
-                    display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
-                    paddingRight: 2, border: 'none', cursor: 'pointer',
-                    background: 'linear-gradient(to left, #141414 48%, rgba(20, 20, 20, 0))',
-                  }}
-                >
-                  <ChevronRight size={16} color="#D1D1D6" />
-                </button>
-              )}
+            <div
+              ref={stripRef}
+              className="no-scrollbar"
+              onPointerDown={(e) => {
+                if (e.pointerType !== 'mouse' || !stripRef.current) return
+                dragRef.current = { active: true, startX: e.clientX, startLeft: stripRef.current.scrollLeft, moved: false }
+              }}
+              onPointerMove={(e) => {
+                if (!dragRef.current.active || !stripRef.current) return
+                const dx = e.clientX - dragRef.current.startX
+                if (Math.abs(dx) > 4) dragRef.current.moved = true
+                if (dragRef.current.moved) {
+                  stripRef.current.scrollLeft = dragRef.current.startLeft - dx
+                }
+              }}
+              onPointerUp={() => {
+                dragRef.current.active = false
+                requestAnimationFrame(() => { dragRef.current.moved = false })
+              }}
+              onPointerCancel={() => { dragRef.current.active = false; dragRef.current.moved = false }}
+              onPointerLeave={() => { dragRef.current.active = false }}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 6, marginTop: 12,
+                overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 1,
+                cursor: 'grab', userSelect: 'none',
+              }}
+            >
+              {submarkets.map((m) => {
+                const active = m.marketId === activeMarketId
+                const px = m.buyYes || m.sellYes || 0
+                return (
+                  <button
+                    key={m.marketId}
+                    ref={(el) => { pillRefs.current[m.marketId] = el }}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => selectSubmarket(m)}
+                    style={{
+                      flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6,
+                      height: 32, padding: '0 11px', borderRadius: 999,
+                      border: active ? '1.5px solid #00C805' : '1px solid rgba(255, 255, 255, 0.16)',
+                      background: active ? 'rgba(0, 200, 5, 0.10)' : 'rgba(255, 255, 255, 0.03)',
+                      color: active ? '#fff' : '#D1D1D6',
+                      fontSize: 12.5, fontWeight: active ? 650 : 500, fontFamily: 'inherit',
+                      cursor: busy ? 'default' : 'pointer', whiteSpace: 'nowrap',
+                      transition: 'border-color 0.12s ease, background-color 0.12s ease',
+                    }}
+                  >
+                    <span style={{ maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.title}</span>
+                    {px > 0 && (
+                      <span style={{ fontSize: 12, fontWeight: 700, color: active ? '#00C805' : C.secondary, fontFamily: GEIST }}>
+                        {fmtCents(px)}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
             </div>
           )
         )}
