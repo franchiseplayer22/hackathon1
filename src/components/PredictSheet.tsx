@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { usePrivy } from '@privy-io/react-auth'
 import { VersionedTransaction } from '@solana/web3.js'
-import { X, ArrowUpRight, ExternalLink, AlertTriangle, ChevronDown } from 'lucide-react'
+import { X, ArrowUpRight, ExternalLink, AlertTriangle, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { usePredictSheetStore, type PredictSheetPrefill } from '@/stores/usePredictSheetStore'
 import { usePositionStore } from '@/stores/usePositionStore'
@@ -38,6 +38,36 @@ function fmtCompactUsd(v: number): string {
   return fmtUsd(v)
 }
 
+const SLIDER_STEPS = 1000
+
+/** Smooth log curve for large liquidity books so small & whale bets are equally easy to dial in. */
+function sliderPosToUsd(pos: number, min: number, max: number): number {
+  if (max <= min) return min
+  if (pos <= 0) return min
+  if (pos >= SLIDER_STEPS) return max
+  const t = pos / SLIDER_STEPS
+  const raw = max <= 250
+    ? min + t * (max - min)
+    : min * Math.pow(max / min, t)
+  const snap =
+    raw < 50 ? 1
+      : raw < 250 ? 5
+        : raw < 1_000 ? 10
+          : raw < 5_000 ? 25
+            : raw < 25_000 ? 100
+              : 250
+  return Math.max(min, Math.min(max, Math.round(raw / snap) * snap))
+}
+
+function usdToSliderPos(usd: number, min: number, max: number): number {
+  if (max <= min) return 0
+  const clamped = Math.max(min, Math.min(max, usd))
+  const t = max <= 250
+    ? (clamped - min) / (max - min)
+    : Math.log(clamped / min) / Math.log(max / min)
+  return Math.round(Math.max(0, Math.min(1, t)) * SLIDER_STEPS)
+}
+
 export default function PredictSheet() {
   const prefill = usePredictSheetStore((s) => s.prefill)
   const close = usePredictSheetStore((s) => s.close)
@@ -55,6 +85,11 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   const [activeMarketId, setActiveMarketId] = useState(prefill.marketId)
   const [pickerOpen, setPickerOpen] = useState(false)
   const pillRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const stripRef = useRef<HTMLDivElement | null>(null)
+  const dragRef = useRef<{ active: boolean; startX: number; startLeft: number; moved: boolean }>({
+    active: false, startX: 0, startLeft: 0, moved: false,
+  })
+  const [scrollEdges, setScrollEdges] = useState<{ left: boolean; right: boolean }>({ left: false, right: false })
   const [isYes, setIsYes] = useState(prefill.isYes)
   const [amountStr, setAmountStr] = useState('10')
   const [market, setMarket] = useState<PredMarket | null>(null)
@@ -103,13 +138,48 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
       .sort((a, b) => (b.buyYes || b.sellYes || 0) - (a.buyYes || a.sellYes || 0))
   }, [event, activeMarketId])
 
+  const updateScrollEdges = useCallback(() => {
+    const el = stripRef.current
+    if (!el) return
+    const left = el.scrollLeft > 4
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+    setScrollEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
+  }, [])
+
+  useEffect(() => {
+    const el = stripRef.current
+    if (!el || pickerOpen) return
+    updateScrollEdges()
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        el.scrollLeft += e.deltaY
+        e.preventDefault()
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    window.addEventListener('resize', updateScrollEdges)
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      window.removeEventListener('resize', updateScrollEdges)
+    }
+  }, [submarkets.length, pickerOpen, updateScrollEdges])
+
   useEffect(() => {
     const el = pillRefs.current[activeMarketId]
     if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
-  }, [activeMarketId, submarkets.length])
+    const t = setTimeout(updateScrollEdges, 220)
+    return () => clearTimeout(t)
+  }, [activeMarketId, submarkets.length, updateScrollEdges])
+
+  function nudgeStrip(dir: -1 | 1) {
+    const el = stripRef.current
+    if (!el) return
+    el.scrollBy({ left: dir * 180, behavior: 'smooth' })
+  }
 
   function selectSubmarket(m: PredMarket) {
-    if (busy) return
+    if (busy || dragRef.current.moved) return
     setPickerOpen(false)
     if (m.marketId === activeMarketId) return
     setActiveMarketId(m.marketId)
@@ -312,43 +382,100 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
               })}
             </div>
           ) : (
-            <div
-              className="no-scrollbar"
-              style={{
-                display: 'flex', alignItems: 'center', gap: 6, marginTop: 12,
-                overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 1,
-              }}
-            >
-              {submarkets.map((m) => {
-                const active = m.marketId === activeMarketId
-                const px = m.buyYes || m.sellYes || 0
-                return (
-                  <button
-                    key={m.marketId}
-                    ref={(el) => { pillRefs.current[m.marketId] = el }}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => selectSubmarket(m)}
-                    style={{
-                      flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6,
-                      height: 32, padding: '0 11px', borderRadius: 999,
-                      border: active ? '1.5px solid #00C805' : '1px solid rgba(255, 255, 255, 0.16)',
-                      background: active ? 'rgba(0, 200, 5, 0.10)' : 'rgba(255, 255, 255, 0.03)',
-                      color: active ? '#fff' : '#D1D1D6',
-                      fontSize: 12.5, fontWeight: active ? 650 : 500, fontFamily: 'inherit',
-                      cursor: busy ? 'default' : 'pointer', whiteSpace: 'nowrap',
-                      transition: 'border-color 0.12s ease, background-color 0.12s ease',
-                    }}
-                  >
-                    <span style={{ maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.title}</span>
-                    {px > 0 && (
-                      <span style={{ fontSize: 12, fontWeight: 700, color: active ? '#00C805' : C.secondary, fontFamily: GEIST }}>
-                        {fmtCents(px)}
-                      </span>
-                    )}
-                  </button>
-                )
-              })}
+            <div style={{ position: 'relative', marginTop: 12 }}>
+              <div
+                ref={stripRef}
+                className="no-scrollbar"
+                onScroll={updateScrollEdges}
+                onPointerDown={(e) => {
+                  if (e.pointerType !== 'mouse' || !stripRef.current) return
+                  dragRef.current = { active: true, startX: e.clientX, startLeft: stripRef.current.scrollLeft, moved: false }
+                }}
+                onPointerMove={(e) => {
+                  if (!dragRef.current.active || !stripRef.current) return
+                  const dx = e.clientX - dragRef.current.startX
+                  if (Math.abs(dx) > 4) dragRef.current.moved = true
+                  if (dragRef.current.moved) {
+                    stripRef.current.scrollLeft = dragRef.current.startLeft - dx
+                  }
+                }}
+                onPointerUp={() => {
+                  dragRef.current.active = false
+                  requestAnimationFrame(() => { dragRef.current.moved = false })
+                }}
+                onPointerCancel={() => { dragRef.current.active = false; dragRef.current.moved = false }}
+                onPointerLeave={() => { dragRef.current.active = false }}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 6,
+                  overflowX: 'auto', WebkitOverflowScrolling: 'touch',
+                  paddingLeft: scrollEdges.left ? 4 : 0,
+                  paddingRight: scrollEdges.right ? 28 : 0,
+                  paddingBottom: 1,
+                  cursor: 'grab',
+                  userSelect: 'none',
+                }}
+              >
+                {submarkets.map((m) => {
+                  const active = m.marketId === activeMarketId
+                  const px = m.buyYes || m.sellYes || 0
+                  return (
+                    <button
+                      key={m.marketId}
+                      ref={(el) => { pillRefs.current[m.marketId] = el }}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => selectSubmarket(m)}
+                      style={{
+                        flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6,
+                        height: 32, padding: '0 11px', borderRadius: 999,
+                        border: active ? '1.5px solid #00C805' : '1px solid rgba(255, 255, 255, 0.16)',
+                        background: active ? 'rgba(0, 200, 5, 0.10)' : 'rgba(255, 255, 255, 0.03)',
+                        color: active ? '#fff' : '#D1D1D6',
+                        fontSize: 12.5, fontWeight: active ? 650 : 500, fontFamily: 'inherit',
+                        cursor: busy ? 'default' : 'pointer', whiteSpace: 'nowrap',
+                        transition: 'border-color 0.12s ease, background-color 0.12s ease',
+                      }}
+                    >
+                      <span style={{ maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.title}</span>
+                      {px > 0 && (
+                        <span style={{ fontSize: 12, fontWeight: 700, color: active ? '#00C805' : C.secondary, fontFamily: GEIST }}>
+                          {fmtCents(px)}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+              {scrollEdges.left && (
+                <button
+                  type="button"
+                  aria-label="Scroll left"
+                  onClick={() => nudgeStrip(-1)}
+                  style={{
+                    position: 'absolute', left: 0, top: 0, bottom: 0, width: 34,
+                    display: 'flex', alignItems: 'center', justifyContent: 'flex-start',
+                    paddingLeft: 2, border: 'none', cursor: 'pointer',
+                    background: 'linear-gradient(to right, #141414 48%, rgba(20, 20, 20, 0))',
+                  }}
+                >
+                  <ChevronLeft size={16} color="#D1D1D6" />
+                </button>
+              )}
+              {scrollEdges.right && (
+                <button
+                  type="button"
+                  aria-label="Scroll right"
+                  onClick={() => nudgeStrip(1)}
+                  style={{
+                    position: 'absolute', right: 0, top: 0, bottom: 0, width: 38,
+                    display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
+                    paddingRight: 2, border: 'none', cursor: 'pointer',
+                    background: 'linear-gradient(to left, #141414 48%, rgba(20, 20, 20, 0))',
+                  }}
+                >
+                  <ChevronRight size={16} color="#D1D1D6" />
+                </button>
+              )}
             </div>
           )
         )}
@@ -422,23 +549,52 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
                 style={{ flex: 1, minWidth: 0, border: 'none', fontSize: 22, fontWeight: 600, fontFamily: GEIST }}
               />
             </div>
-            <div style={{ marginTop: 12 }}>
-              <input
-                type="range"
-                className="lev-slider"
-                min={MIN_ORDER_USD}
-                max={effectiveSliderMax}
-                step={1}
-                value={Math.min(effectiveSliderMax, Math.max(MIN_ORDER_USD, Math.round(amount) || MIN_ORDER_USD))}
-                disabled={busy || Boolean(liquidity?.noLiquidity)}
-                onChange={(e) => setAmountStr(e.target.value)}
-                style={{ accentColor: sideColor, width: '100%' }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 11.5, color: C.secondary, fontFamily: GEIST }}>
-                <span>${MIN_ORDER_USD}</span>
-                <span>{fmtCompactUsd(effectiveSliderMax)} max</span>
-              </div>
-            </div>
+            {(() => {
+              const sliderAccent = isYes ? '#00C805' : '#EB2E2B'
+              const sliderGlow = isYes ? 'rgba(0, 200, 5, 0.5)' : 'rgba(235, 46, 43, 0.5)'
+              const sliderPos = usdToSliderPos(amount || MIN_ORDER_USD, MIN_ORDER_USD, effectiveSliderMax)
+              const fillPct = (sliderPos / SLIDER_STEPS) * 100
+              return (
+                <div style={{ marginTop: 14 }}>
+                  <input
+                    type="range"
+                    className="pred-slider"
+                    min={0}
+                    max={SLIDER_STEPS}
+                    step={1}
+                    value={sliderPos}
+                    disabled={busy || Boolean(liquidity?.noLiquidity)}
+                    onChange={(e) => {
+                      const next = sliderPosToUsd(Number(e.target.value), MIN_ORDER_USD, effectiveSliderMax)
+                      setAmountStr(String(next))
+                    }}
+                    style={{
+                      background: `linear-gradient(to right, ${sliderAccent} 0%, ${sliderAccent} ${fillPct}%, #27272E ${fillPct}%, #27272E 100%)`,
+                      ['--slider-accent' as string]: sliderAccent,
+                      ['--slider-glow' as string]: sliderGlow,
+                    } as CSSProperties}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, fontSize: 11.5, color: C.secondary, fontFamily: GEIST }}>
+                    <button
+                      type="button"
+                      disabled={busy || Boolean(liquidity?.noLiquidity)}
+                      onClick={() => setAmountStr(String(MIN_ORDER_USD))}
+                      style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: C.secondary, fontSize: 11.5, fontFamily: GEIST }}
+                    >
+                      ${MIN_ORDER_USD}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || Boolean(liquidity?.noLiquidity)}
+                      onClick={() => setAmountStr(String(effectiveSliderMax))}
+                      style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: C.secondary, fontSize: 11.5, fontFamily: GEIST }}
+                    >
+                      {fmtCompactUsd(effectiveSliderMax)} max
+                    </button>
+                  </div>
+                </div>
+              )
+            })()}
 
             {/* Summary */}
             <div style={{ marginTop: 16, padding: '12px 14px', borderRadius: 12, background: '#0B0B0E', border: `1px solid ${C.divider}`, display: 'flex', flexDirection: 'column', gap: 7 }}>
