@@ -17,7 +17,7 @@ import {
 const YES = '#15994E'
 const NO = '#C93B44'
 const GEIST = "'Geist', system-ui, sans-serif"
-const AMOUNT_CHIPS = [5, 10, 25, 100]
+const SLIDER_MAX = 250
 
 type Phase =
   | { kind: 'idle' }
@@ -199,8 +199,8 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
           </div>
         ) : (
           <>
-            {/* Side toggle */}
-            <div style={{ display: 'flex', gap: 6, marginTop: 16 }}>
+            {/* Side toggle — full pills */}
+            <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               {([true, false] as const).map((yes) => {
                 const on = isYes === yes
                 const col = yes ? YES : NO
@@ -211,11 +211,12 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
                     onClick={() => setIsYes(yes)}
                     disabled={busy}
                     style={{
-                      flex: 1, height: 44, borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit',
+                      flex: 1, height: 44, borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit',
                       fontSize: 14.5, fontWeight: 700,
                       border: on ? `1px solid ${col}` : `1px solid ${C.divider}`,
                       background: on ? col : 'transparent',
                       color: on ? '#fff' : C.secondary,
+                      transition: 'background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease',
                     }}
                   >
                     {yes ? outcomes[0] : outcomes[1]} {px > 0 ? fmtCents(px) : ''}
@@ -239,12 +240,22 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
                 style={{ flex: 1, minWidth: 0, border: 'none', fontSize: 22, fontWeight: 600, fontFamily: GEIST }}
               />
             </div>
-            <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-              {AMOUNT_CHIPS.map((a) => (
-                <button key={a} onClick={() => setAmountStr(String(a))} disabled={busy} className={`trade-chip${amount === a ? ' on' : ''}`} style={{ flex: 1 }}>
-                  ${a}
-                </button>
-              ))}
+            <div style={{ marginTop: 12 }}>
+              <input
+                type="range"
+                className="lev-slider"
+                min={MIN_ORDER_USD}
+                max={SLIDER_MAX}
+                step={1}
+                value={Math.min(SLIDER_MAX, Math.max(MIN_ORDER_USD, Math.round(amount) || MIN_ORDER_USD))}
+                disabled={busy}
+                onChange={(e) => setAmountStr(e.target.value)}
+                style={{ accentColor: sideColor, width: '100%' }}
+              />
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 11.5, color: C.secondary, fontFamily: GEIST }}>
+                <span>${MIN_ORDER_USD}</span>
+                <span>${SLIDER_MAX}</span>
+              </div>
             </div>
 
             {/* Summary */}
