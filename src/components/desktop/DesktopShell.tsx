@@ -10,7 +10,6 @@ import { usePositionStore } from '@/stores/usePositionStore'
 import { MIN_POSITION_USD } from '@/lib/postGate'
 import { COIN_LOGO } from '@/components/PostCard'
 import RightRail from './RightRail'
-import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
 import { fetchMarketStats, type JupCoin, type JupMarketStats } from '@/lib/jupPerps'
 
 const NAV = [
@@ -69,7 +68,6 @@ export default function DesktopShell() {
   const avatarUrl = useAuthStore((s) => s.profile.avatarUrl)
   const showComposer = useComposerStore((s) => s.show)
   const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
-  const openTrade = useTradeSheetStore((s) => s.open)
   const activeBoard = pathname === '/feed' ? params.get('board') : null
   const isHomeFeed = pathname === '/feed' && !activeBoard
   const showRail = pathname === '/feed'
@@ -161,7 +159,7 @@ export default function DesktopShell() {
           <div className="side-card desk-perps-card">
             <Section label="Jupiter Perps">
               {PERP_MARKETS.map((coin) => (
-                <PerpRow key={coin} coin={coin} onClick={() => openTrade({ coin, side: 'long', leverage: 5 })} />
+                <PerpRow key={coin} coin={coin} onClick={() => navigate(`/perp/${coin}`)} />
               ))}
             </Section>
           </div>
