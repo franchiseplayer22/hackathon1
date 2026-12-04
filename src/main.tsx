@@ -18,10 +18,9 @@ createRoot(document.getElementById('root')!).render(
         appearance: {
           theme: 'dark',
           accentColor: '#FFFFFF',
-          walletChainType: 'ethereum-and-solana',
+          walletChainType: 'solana-only',
         },
         embeddedWallets: {
-          ethereum: { createOnLogin: 'users-without-wallets' },
           solana: { createOnLogin: 'users-without-wallets' },
         },
         externalWallets: {

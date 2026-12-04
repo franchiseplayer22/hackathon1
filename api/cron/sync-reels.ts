@@ -1,14 +1,14 @@
 // Vercel Cron / Serverless Endpoint: GET /api/cron/sync-reels
-// Video-only Reels pipeline ported from Nexus/Priced + matched to live Jupiter Prediction & Perps markets:
-//   1. Rotates through batches of 8 accounts from the 179 Nexus curated accounts (priority clippers first)
+// Video-only Reels pipeline matched to live Jupiter Prediction & Perps markets:
+//   1. Rotates through batches of 8 accounts from 179 curated news/markets accounts (priority clippers first)
 //   2. Queries xAI Grok (`POST https://api.x.ai/v1/responses` + `x_search`) STRICTLY for video tweets
 //   3. Hydrates every candidate via FxTwitter (checking videos, media.all video/gif, AND quote-tweet videos)
 //   4. Drops anything without a verified MP4 `video_url` — Reels is 100% video-only
 //   5. Matches verified video reels to live Jupiter Prediction markets + SOL/ETH/BTC perps (strict relevance)
 //   6. Caches into Supabase `twitter_posts`
 
-// Curated 179 accounts from Nexus/Priced (inlined here so Vercel Node ESM has zero cross-dir import issues;
-// mirrors src/data/curatedAccounts.ts).
+// 179 curated news, politics, macro, crypto, tech, sports, and culture handles
+// (inlined so Vercel Node ESM has zero cross-dir import issues).
 const CURATED_ACCOUNTS: Record<string, string[]> = {
   crypto: [
     'AshCrypto', 'DeItaone', 'Cointelegraph', 'CoinDesk', 'CoinMarketCap',
