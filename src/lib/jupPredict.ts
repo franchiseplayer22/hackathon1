@@ -160,6 +160,161 @@ export async function fetchMarket(marketId: string, signal?: AbortSignal): Promi
   return parseMarket(await call<any>(`/markets/${encodeURIComponent(marketId)}`, { signal }))
 }
 
+// ───────────────────────────── Orderbook & Liquidity ─────────────────────────────
+
+export interface BookLevel {
+  /** Price per contract in USD (0.01–0.99). */
+  price: number
+  /** Number of contracts available at this price. */
+  size: number
+}
+
+export interface PredOrderbook {
+  /** YES bids sorted descending by price (best bid first). */
+  yesBids: BookLevel[]
+  /** NO bids sorted descending by price (best bid first). */
+  noBids: BookLevel[]
+}
+
+export interface BuyLiquidityAnalysis {
+  /** Total USD liquidity available to buy this side across the entire orderbook. */
+  totalAvailableUsd: number
+  /** USD of the requested order that can be filled. */
+  filledUsd: number
+  /** True when the book has less than MIN_ORDER_USD or cannot fill the requested amount. */
+  insufficientLiquidity: boolean
+  /** True when totalAvailableUsd < MIN_ORDER_USD (empty/dead book). */
+  noLiquidity: boolean
+  /** Best (cheapest) ask price on the book (0–1). */
+  bestAskPx: number | null
+  /** Volume-weighted average fill price for this order (0–1). */
+  avgFillPx: number | null
+  /** Deepest price level touched by this order (0–1). */
+  worstFillPx: number | null
+  /** Estimated contracts filled across the book for `amountUsd`. */
+  estContracts: number
+  /** Slippage vs best ask in cents (e.g. 3.5 = +3.5¢ worse than top of book). */
+  slippageCents: number
+  /** Slippage vs best ask in percent. */
+  slippagePct: number
+  /** True when book is thin (<$100) or price impact is high (>=3¢ or >=8%). */
+  lowLiquidityWarning: boolean
+}
+
+function parseBookSide(raw: unknown): BookLevel[] {
+  if (!Array.isArray(raw)) return []
+  const levels: BookLevel[] = []
+  for (const entry of raw) {
+    let rawPx = 0
+    let size = 0
+    if (Array.isArray(entry) && entry.length >= 2) {
+      rawPx = num(entry[0])
+      size = num(entry[1])
+    } else if (entry && typeof entry === 'object') {
+      rawPx = num((entry as any).price ?? (entry as any).px)
+      size = num((entry as any).size ?? (entry as any).quantity ?? (entry as any).contracts)
+    }
+    if (rawPx <= 0 || size <= 0) continue
+    // Normalize cents (1..99) or micro-USD to 0..1 USD
+    const price = rawPx > 1000 ? rawPx / MICRO : rawPx > 1 ? rawPx / 100 : rawPx
+    if (price > 0 && price < 1) {
+      levels.push({ price, size })
+    }
+  }
+  // Best (highest) bid first
+  levels.sort((a, b) => b.price - a.price)
+  return levels
+}
+
+/** Fetches the live binary orderbook for a Jupiter Prediction market. */
+export async function fetchOrderbook(marketId: string, signal?: AbortSignal): Promise<PredOrderbook | null> {
+  try {
+    const j = await call<any>(`/orderbook/${encodeURIComponent(marketId)}`, { signal })
+    const root = j?.orderbook ?? j?.data ?? j
+    if (!root || typeof root !== 'object') return null
+    const yesRaw = root.yes_dollars ?? root.yes ?? []
+    const noRaw = root.no_dollars ?? root.no ?? []
+    return {
+      yesBids: parseBookSide(yesRaw),
+      noBids: parseBookSide(noRaw),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Walks the binary orderbook to compute exact available USD liquidity, average fill price,
+ * and slippage for buying `amountUsd` of YES or NO.
+ * Binary rule: buying YES hits NO bids at ask = (1 - noBid); buying NO hits YES bids at ask = (1 - yesBid).
+ */
+export function simulateBuyLiquidity(book: PredOrderbook, isYes: boolean, amountUsd: number): BuyLiquidityAnalysis {
+  const oppositeBids = isYes ? book.noBids : book.yesBids
+  // Convert opposite bids into asks sorted cheapest ask first
+  const asks: BookLevel[] = oppositeBids
+    .map((b) => ({ price: Math.max(0.001, Math.min(0.999, 1 - b.price)), size: b.size }))
+    .sort((a, b) => a.price - b.price)
+
+  let totalAvailableUsd = 0
+  for (const lvl of asks) {
+    totalAvailableUsd += lvl.price * lvl.size
+  }
+
+  if (asks.length === 0 || totalAvailableUsd < 0.01) {
+    return {
+      totalAvailableUsd: 0,
+      filledUsd: 0,
+      insufficientLiquidity: true,
+      noLiquidity: true,
+      bestAskPx: null,
+      avgFillPx: null,
+      worstFillPx: null,
+      estContracts: 0,
+      slippageCents: 0,
+      slippagePct: 0,
+      lowLiquidityWarning: true,
+    }
+  }
+
+  let remainingUsd = Math.max(0, amountUsd)
+  let filledUsd = 0
+  let contracts = 0
+  const bestAskPx = asks[0].price
+  let worstFillPx = bestAskPx
+
+  for (const lvl of asks) {
+    if (remainingUsd <= 0.0001) break
+    const lvlUsd = lvl.price * lvl.size
+    const takeUsd = Math.min(remainingUsd, lvlUsd)
+    contracts += takeUsd / lvl.price
+    filledUsd += takeUsd
+    remainingUsd -= takeUsd
+    worstFillPx = lvl.price
+  }
+
+  const avgFillPx = contracts > 0 ? filledUsd / contracts : bestAskPx
+  const slippageCents = Math.max(0, (avgFillPx - bestAskPx) * 100)
+  const slippagePct = bestAskPx > 0 ? Math.max(0, ((avgFillPx - bestAskPx) / bestAskPx) * 100) : 0
+  const noLiquidity = totalAvailableUsd < MIN_ORDER_USD
+  const insufficientLiquidity = noLiquidity || (amountUsd > 0 && remainingUsd > 0.05)
+  const lowLiquidityWarning =
+    !insufficientLiquidity && (totalAvailableUsd < 100 || slippageCents >= 3 || slippagePct >= 8)
+
+  return {
+    totalAvailableUsd,
+    filledUsd,
+    insufficientLiquidity,
+    noLiquidity,
+    bestAskPx,
+    avgFillPx,
+    worstFillPx,
+    estContracts: contracts,
+    slippageCents,
+    slippagePct,
+    lowLiquidityWarning,
+  }
+}
+
 /** Market + its event, mapped to the app's MarketRef. */
 export async function fetchMarketRef(marketId: string): Promise<MarketRef> {
   const market = await fetchMarket(marketId)

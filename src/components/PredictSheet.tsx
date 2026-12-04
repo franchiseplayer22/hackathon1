@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { usePrivy } from '@privy-io/react-auth'
 import { VersionedTransaction } from '@solana/web3.js'
-import { X, ArrowUpRight, ExternalLink } from 'lucide-react'
+import { X, ArrowUpRight, ExternalLink, AlertTriangle } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { usePredictSheetStore, type PredictSheetPrefill } from '@/stores/usePredictSheetStore'
 import { usePositionStore } from '@/stores/usePositionStore'
@@ -10,8 +10,9 @@ import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { COPY_FEE_BPS, computeCopyFeeUsd, recordCopyTrade } from '@/lib/copyFee'
 import {
-  buildBuyOrder, executePredTx, fetchEvent, fetchMarket, fmtCents,
-  MIN_ORDER_USD, type PredEvent, type PredMarket, type PredOrderQuote,
+  buildBuyOrder, executePredTx, fetchEvent, fetchMarket, fetchOrderbook, fmtCents,
+  MIN_ORDER_USD, simulateBuyLiquidity,
+  type PredEvent, type PredMarket, type PredOrderbook, type PredOrderQuote,
 } from '@/lib/jupPredict'
 
 const YES = '#15994E'
@@ -28,6 +29,12 @@ type Phase =
 
 function fmtUsd(v: number): string {
   return `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+function fmtCompactUsd(v: number): string {
+  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`
+  if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}K`
+  return fmtUsd(v)
 }
 
 export default function PredictSheet() {
@@ -48,6 +55,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   const [amountStr, setAmountStr] = useState('10')
   const [market, setMarket] = useState<PredMarket | null>(null)
   const [event, setEvent] = useState<PredEvent | null>(null)
+  const [orderbook, setOrderbook] = useState<PredOrderbook | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [quote, setQuote] = useState<PredOrderQuote | null>(null)
   const [quoteError, setQuoteError] = useState<string | null>(null)
@@ -62,26 +70,37 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   const price = market ? (isYes ? market.buyYes : market.buyNo) : 0
   const tradable = market?.status === 'open' && price > 0
 
-  // Live prices.
+  // Live prices + live orderbook depth
   useEffect(() => {
     const ctrl = new AbortController()
-    const load = () => fetchMarket(marketId, ctrl.signal)
-      .then((m) => {
-        setMarket(m)
-        setLoadError(null)
-        if (m.eventId) fetchEvent(m.eventId).then(setEvent).catch(() => {})
-      })
-      .catch((e) => { if (!ctrl.signal.aborted) setLoadError(e instanceof Error ? e.message : 'Market unavailable') })
+    const load = () => {
+      fetchMarket(marketId, ctrl.signal)
+        .then((m) => {
+          setMarket(m)
+          setLoadError(null)
+          if (m.eventId) fetchEvent(m.eventId).then(setEvent).catch(() => {})
+        })
+        .catch((e) => { if (!ctrl.signal.aborted) setLoadError(e instanceof Error ? e.message : 'Market unavailable') })
+      fetchOrderbook(marketId, ctrl.signal)
+        .then((ob) => { if (!ctrl.signal.aborted && ob) setOrderbook(ob) })
+        .catch(() => {})
+    }
     load()
     const id = setInterval(load, 15_000)
     return () => { ctrl.abort(); clearInterval(id) }
   }, [marketId])
 
+  const liquidity = useMemo(
+    () => (orderbook ? simulateBuyLiquidity(orderbook, isYes, amount) : null),
+    [orderbook, isYes, amount],
+  )
+  const blockedByLiquidity = Boolean(liquidity?.insufficientLiquidity)
+
   // Real quote from Jupiter (needs a wallet), debounced.
   useEffect(() => {
     setQuote(null)
     setQuoteError(null)
-    if (!wallet || belowMin || !tradable || phase.kind === 'done') return
+    if (!wallet || belowMin || !tradable || blockedByLiquidity || phase.kind === 'done') return
     const ctrl = new AbortController()
     const t = setTimeout(() => {
       buildBuyOrder({ ownerPubkey: wallet.address, marketId, isYes, amountUsd: amount }, ctrl.signal)
@@ -89,9 +108,9 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
         .catch((e) => { if (!ctrl.signal.aborted) setQuoteError(e instanceof Error ? e.message : 'Quote failed') })
     }, 400)
     return () => { ctrl.abort(); clearTimeout(t) }
-  }, [wallet?.address, marketId, isYes, amount, tradable])
+  }, [wallet?.address, marketId, isYes, amount, tradable, blockedByLiquidity])
 
-  const estContracts = quote?.contracts ?? (price > 0 ? amount / price : 0)
+  const estContracts = quote?.contracts ?? (liquidity && liquidity.estContracts > 0 ? liquidity.estContracts : (price > 0 ? amount / price : 0))
   const payout = quote?.payoutUsd || estContracts
   const profit = payout - amount
   const copyFeeUsd = computeCopyFeeUsd(amount, Boolean(from))
@@ -100,7 +119,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   async function submit() {
     if (!authenticated) { login(); return }
     if (!wallet) { connectWallet(); return }
-    if (belowMin || !tradable || busy) return
+    if (belowMin || !tradable || blockedByLiquidity || busy) return
     try {
       setPhase({ kind: 'signing' })
       // Rebuild right before signing so the blockhash and price are fresh.
@@ -135,20 +154,27 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   const subtitle = multi ? market?.title : null
   const image = market?.imageUrl || event?.imageUrl
 
+  const maxFillable = liquidity ? Math.floor(liquidity.totalAvailableUsd) : SLIDER_MAX
+  const effectiveSliderMax = liquidity && !liquidity.noLiquidity ? Math.max(MIN_ORDER_USD, Math.min(SLIDER_MAX, maxFillable)) : SLIDER_MAX
+
   const buttonLabel = !authenticated
     ? 'Sign in to trade'
     : !wallet
       ? 'Connect Solana wallet'
       : market && !tradable
         ? 'Market closed'
-        : belowMin
-          ? `Min ${fmtUsd(MIN_ORDER_USD)}`
-          : phase.kind === 'signing'
-            ? 'Confirm in wallet…'
-            : phase.kind === 'submitting'
-              ? 'Submitting…'
-              : `Buy ${sideLabel} · ${fmtUsd(amount)}`
-  const buttonDisabled = busy || (authenticated && !!wallet && (belowMin || !tradable))
+        : liquidity?.noLiquidity
+          ? 'No liquidity'
+          : liquidity?.insufficientLiquidity
+            ? `Max liquidity ${fmtUsd(liquidity.totalAvailableUsd)}`
+            : belowMin
+              ? `Min ${fmtUsd(MIN_ORDER_USD)}`
+              : phase.kind === 'signing'
+                ? 'Confirm in wallet…'
+                : phase.kind === 'submitting'
+                  ? 'Submitting…'
+                  : `Buy ${sideLabel} · ${fmtUsd(amount)}`
+  const buttonDisabled = busy || (authenticated && !!wallet && (belowMin || !tradable || blockedByLiquidity))
 
   return (
     <div className={isDesktop ? 'modal-center-overlay' : 'modal-overlay'} onClick={busy ? undefined : onClose}>
@@ -245,22 +271,51 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
                 type="range"
                 className="lev-slider"
                 min={MIN_ORDER_USD}
-                max={SLIDER_MAX}
+                max={effectiveSliderMax}
                 step={1}
-                value={Math.min(SLIDER_MAX, Math.max(MIN_ORDER_USD, Math.round(amount) || MIN_ORDER_USD))}
-                disabled={busy}
+                value={Math.min(effectiveSliderMax, Math.max(MIN_ORDER_USD, Math.round(amount) || MIN_ORDER_USD))}
+                disabled={busy || Boolean(liquidity?.noLiquidity)}
                 onChange={(e) => setAmountStr(e.target.value)}
                 style={{ accentColor: sideColor, width: '100%' }}
               />
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 11.5, color: C.secondary, fontFamily: GEIST }}>
                 <span>${MIN_ORDER_USD}</span>
-                <span>${SLIDER_MAX}</span>
+                <span>${effectiveSliderMax}</span>
               </div>
             </div>
 
             {/* Summary */}
-            <div style={{ marginTop: 18, padding: '12px 14px', borderRadius: 12, background: '#0B0B0E', border: `1px solid ${C.divider}`, display: 'flex', flexDirection: 'column', gap: 7 }}>
-              <SummaryRow label="Price" value={price > 0 ? fmtCents(price) : '—'} />
+            <div style={{ marginTop: 16, padding: '12px 14px', borderRadius: 12, background: '#0B0B0E', border: `1px solid ${C.divider}`, display: 'flex', flexDirection: 'column', gap: 7 }}>
+              <SummaryRow
+                label={liquidity && liquidity.slippageCents >= 1 ? 'Avg fill price' : 'Price'}
+                value={
+                  liquidity?.avgFillPx
+                    ? fmtCents(liquidity.avgFillPx)
+                    : price > 0
+                      ? fmtCents(price)
+                      : '—'
+                }
+              />
+              {liquidity && (
+                <SummaryRow
+                  label="Book liquidity"
+                  value={liquidity.noLiquidity ? 'No depth' : `${fmtCompactUsd(liquidity.totalAvailableUsd)} available`}
+                  valueColor={
+                    liquidity.insufficientLiquidity
+                      ? NO
+                      : liquidity.lowLiquidityWarning
+                        ? '#F59E0B'
+                        : undefined
+                  }
+                />
+              )}
+              {liquidity && !liquidity.insufficientLiquidity && liquidity.slippageCents >= 1 && (
+                <SummaryRow
+                  label="Price impact"
+                  value={`+${liquidity.slippageCents.toFixed(1)}¢ (${liquidity.slippagePct.toFixed(1)}%)`}
+                  valueColor={liquidity.slippageCents >= 3 || liquidity.slippagePct >= 8 ? '#F59E0B' : undefined}
+                />
+              )}
               <SummaryRow label={quote ? 'Contracts' : 'Contracts (est.)'} value={estContracts > 0 ? estContracts.toFixed(2) : '—'} />
               <SummaryRow
                 label={`Payout if ${sideLabel}`}
@@ -272,6 +327,40 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
                 <SummaryRow label={`yuso routing (${(COPY_FEE_BPS / 100).toFixed(2)}%)`} value={fmtUsd(copyFeeUsd)} />
               )}
             </div>
+
+            {/* Hard liquidity block or thin-book slippage warning */}
+            {liquidity?.noLiquidity ? (
+              <div style={{
+                marginTop: 10, padding: '9px 11px', borderRadius: 10,
+                background: 'rgba(201, 59, 68, 0.12)', border: '1px solid rgba(201, 59, 68, 0.35)',
+                display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12.5, color: '#FCA5A5', lineHeight: '17px',
+              }}>
+                <AlertTriangle size={15} color={NO} style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>No orderbook liquidity on {sideLabel} right now — this bet cannot fill.</span>
+              </div>
+            ) : liquidity?.insufficientLiquidity ? (
+              <div style={{
+                marginTop: 10, padding: '9px 11px', borderRadius: 10,
+                background: 'rgba(201, 59, 68, 0.12)', border: '1px solid rgba(201, 59, 68, 0.35)',
+                display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12.5, color: '#FCA5A5', lineHeight: '17px',
+              }}>
+                <AlertTriangle size={15} color={NO} style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>Only {fmtUsd(liquidity.totalAvailableUsd)} of liquidity on {sideLabel}. Lower your bet to fill.</span>
+              </div>
+            ) : liquidity?.lowLiquidityWarning ? (
+              <div style={{
+                marginTop: 10, padding: '9px 11px', borderRadius: 10,
+                background: 'rgba(245, 158, 11, 0.10)', border: '1px solid rgba(245, 158, 11, 0.32)',
+                display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12.5, color: '#FDE68A', lineHeight: '17px',
+              }}>
+                <AlertTriangle size={15} color="#F59E0B" style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>
+                  {liquidity.slippageCents >= 3 || liquidity.slippagePct >= 8
+                    ? `Thin book — ~${liquidity.slippageCents.toFixed(1)}¢ slippage (avg fill ${fmtCents(liquidity.avgFillPx ?? price)} vs ${fmtCents(liquidity.bestAskPx ?? price)} top ask).`
+                    : `Low liquidity (${fmtCompactUsd(liquidity.totalAvailableUsd)} on ${sideLabel}) — larger orders may move the price.`}
+                </span>
+              </div>
+            ) : null}
 
             {(phase.kind === 'error' || quoteError) && (
               <div style={{ marginTop: 10, fontSize: 12.5, color: NO, lineHeight: '17px' }}>
