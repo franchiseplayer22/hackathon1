@@ -47,6 +47,13 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 // ───────────────────────────── Markets ─────────────────────────────
 
+export interface PredTeam {
+  name: string
+  abbreviation: string
+  imageUrl: string | null
+  color: string | null
+}
+
 export interface PredMarket {
   marketId: string
   eventId: string
@@ -66,6 +73,14 @@ export interface PredMarket {
   volume: number
   /** Polymarket YES CLOB token ID when available (used for live historical charts). */
   clobTokenId: string | null
+  isTeamMarket: boolean
+  team: PredTeam | null
+}
+
+export interface SportsMarketGroup {
+  name: string
+  category?: string
+  markets: PredMarket[]
 }
 
 export interface PredEvent {
@@ -73,15 +88,33 @@ export interface PredEvent {
   title: string
   subtitle: string
   category: string
+  subcategory: string
+  league: string
+  beginAt: number | null
   imageUrl: string | null
   closeTime: string | null
   isLive: boolean
   volumeUsd: number
   markets: PredMarket[]
+  sportsMarketGroups: SportsMarketGroup[]
+}
+
+function parseTeam(raw: any): PredTeam | null {
+  if (!raw || typeof raw !== 'object') return null
+  const name = String(raw.name ?? '').trim()
+  const abbreviation = String(raw.abbreviation ?? '').trim()
+  if (!name && !abbreviation) return null
+  return {
+    name: name || abbreviation.toUpperCase(),
+    abbreviation: (abbreviation || name.slice(0, 3)).toUpperCase(),
+    imageUrl: raw.imageUrl ? String(raw.imageUrl) : null,
+    color: raw.color ? String(raw.color) : null,
+  }
 }
 
 function parseMarket(r: any, eventId?: string): PredMarket {
   const p = r.pricing ?? {}
+  const team = parseTeam(r.team)
   return {
     marketId: String(r.marketId),
     eventId: String(r.eventId ?? eventId ?? ''),
@@ -90,7 +123,7 @@ function parseMarket(r: any, eventId?: string): PredMarket {
     status: r.status === 'closed' || r.status === 'cancelled' ? r.status : 'open',
     result: r.result === 'yes' || r.result === 'no' ? r.result : null,
     closeTime: r.closeTime ? num(r.closeTime) : null,
-    imageUrl: r.imageUrl || null,
+    imageUrl: r.imageUrl || team?.imageUrl || null,
     outcomes: Array.isArray(r.outcomes) && r.outcomes.length === 2 ? r.outcomes : ['Yes', 'No'],
     rules: [r.rulesPrimary, r.rulesSecondary].filter(Boolean).join('\n\n'),
     buyYes: micro(p.buyYesPriceUsd),
@@ -99,22 +132,59 @@ function parseMarket(r: any, eventId?: string): PredMarket {
     sellNo: micro(p.sellNoPriceUsd),
     volume: num(p.volume),
     clobTokenId: Array.isArray(r.clobTokenIds) && r.clobTokenIds[0] ? String(r.clobTokenIds[0]) : null,
+    isTeamMarket: Boolean(r.isTeamMarket || team),
+    team,
   }
+}
+
+function parseSportsMarketGroups(raw: unknown, eventId: string): SportsMarketGroup[] {
+  if (!Array.isArray(raw)) return []
+  const out: SportsMarketGroup[] = []
+  for (const g of raw) {
+    if (!g || typeof g !== 'object') continue
+    const name = String((g as any).name ?? (g as any).title ?? (g as any).groupName ?? '').trim()
+    const mktsRaw = Array.isArray((g as any).markets) ? (g as any).markets : []
+    const markets = mktsRaw.map((x: any) => parseMarket(x, eventId))
+    if (name && markets.length > 0) {
+      out.push({
+        name,
+        category: (g as any).category ? String((g as any).category) : undefined,
+        markets,
+      })
+    }
+  }
+  return out
 }
 
 function parseEvent(r: any): PredEvent {
   const m = r.metadata ?? {}
+  const eventId = String(r.eventId)
   return {
-    eventId: String(r.eventId),
+    eventId,
     title: String(m.title ?? ''),
     subtitle: String(m.subtitle ?? ''),
     category: String(r.category ?? ''),
+    subcategory: String(r.subcategory ?? ''),
+    league: String(m.league ?? r.subcategory ?? ''),
+    beginAt: r.beginAt ? num(r.beginAt) : null,
     imageUrl: m.imageUrl || null,
     closeTime: m.closeTime ?? null,
-    isLive: Boolean(r.isLive),
+    isLive: Boolean(r.isLive || m.isLive),
     volumeUsd: micro(r.volumeUsd),
-    markets: Array.isArray(r.markets) ? r.markets.map((x: any) => parseMarket(x, r.eventId)) : [],
+    markets: Array.isArray(r.markets) ? r.markets.map((x: any) => parseMarket(x, eventId)) : [],
+    sportsMarketGroups: parseSportsMarketGroups(r.sportsMarketGroups, eventId),
   }
+}
+
+/** True when an event is a head-to-head sports/esports matchup (not a 30-team futures market). */
+export function isSportsMatchupEvent(ev: PredEvent | null | undefined): boolean {
+  if (!ev) return false
+  const cat = ev.category.toLowerCase()
+  if (cat !== 'sports' && cat !== 'esports') return false
+  const teamMkts = ev.markets.filter((m) => m.isTeamMarket)
+  if (teamMkts.length >= 2) return true
+  if (/\b(vs\.?|at|@)\b/i.test(ev.title) && ev.markets.length >= 2 && ev.markets.length <= 3) return true
+  return false
 }
 
 /** Implied YES probability: midpoint of the YES bid/ask, falling back to whichever side exists. */

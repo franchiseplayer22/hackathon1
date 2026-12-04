@@ -19,6 +19,8 @@ interface Props {
   onRangeChange: (r: ChartRange) => void
   volumeLabel?: string | null
   loading?: boolean
+  /** Shows each series' short name under/over its right-hand % endpoint (used on head-to-head sports charts). */
+  showSeriesName?: boolean
 }
 
 function fmtScrubTime(tsSec: number, range: ChartRange): string {
@@ -49,7 +51,7 @@ function sampleAt(pts: PricePoint[], t: number): number {
   return a.p + (b.p - a.p) * f
 }
 
-export default function MultiOutcomeChart({ series, range, onRangeChange, volumeLabel, loading }: Props) {
+export default function MultiOutcomeChart({ series, range, onRangeChange, volumeLabel, loading, showSeriesName = false }: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(360)
   const [scrubFrac, setScrubFrac] = useState<number | null>(null)
@@ -71,7 +73,7 @@ export default function MultiOutcomeChart({ series, range, onRangeChange, volume
   const padTop = 18
   const padBottom = 14
   const padLeft = 2
-  const labelGutter = 46
+  const labelGutter = showSeriesName ? 76 : 46
   const plotW = Math.max(120, width - padLeft - labelGutter)
   const plotH = height - padTop - padBottom
 
@@ -149,6 +151,7 @@ export default function MultiOutcomeChart({ series, range, onRangeChange, volume
       const p = scrubTs != null ? sampleAt(s.pts, scrubTs) : s.currentProb
       return {
         id: s.id,
+        label: s.label,
         color: s.color,
         prob: p,
         dotX: scrubX ?? s.endX,
@@ -157,21 +160,21 @@ export default function MultiOutcomeChart({ series, range, onRangeChange, volume
       }
     })
     const sorted = [...raw].sort((a, b) => a.labelY - b.labelY)
-    const minGap = 18
+    const minGap = showSeriesName ? 38 : 18
     for (let i = 1; i < sorted.length; i++) {
       if (sorted[i].labelY - sorted[i - 1].labelY < minGap) {
         sorted[i].labelY = sorted[i - 1].labelY + minGap
       }
     }
-    const maxY = height - 8
+    const maxY = height - (showSeriesName ? 18 : 8)
     for (let i = sorted.length - 1; i >= 0; i--) {
       if (sorted[i].labelY > maxY) sorted[i].labelY = maxY
       if (i > 0 && sorted[i].labelY - sorted[i - 1].labelY < minGap) {
-        sorted[i - 1].labelY = Math.max(12, sorted[i].labelY - minGap)
+        sorted[i - 1].labelY = Math.max(showSeriesName ? 18 : 12, sorted[i].labelY - minGap)
       }
     }
     return sorted
-  }, [geometry, scrubTs, scrubX])
+  }, [geometry, scrubTs, scrubX, showSeriesName])
 
   function updateScrubFromClientX(clientX: number) {
     const el = wrapRef.current
@@ -272,21 +275,47 @@ export default function MultiOutcomeChart({ series, range, onRangeChange, volume
             />
           )}
 
-          {/* Active dots + right-aligned % labels */}
+          {/* Active dots + right-aligned % (and optional team name) labels */}
           {labelRows.map((row) => (
             <g key={row.id}>
-              <circle cx={row.dotX} cy={row.dotY} r={7} fill={row.color} opacity={0.2} />
+              <circle cx={row.dotX} cy={row.dotY} r={7} fill={row.color} opacity={0.22} />
               <circle cx={row.dotX} cy={row.dotY} r={3.5} fill={row.color} />
-              <text
-                x={padLeft + plotW + 10}
-                y={row.labelY + 4}
-                fill={row.color}
-                fontSize={13}
-                fontWeight={700}
-                fontFamily={GEIST}
-              >
-                {Math.round(row.prob * 100)}%
-              </text>
+              {showSeriesName ? (
+                <>
+                  <text
+                    x={padLeft + plotW + 10}
+                    y={row.labelY - 1}
+                    fill={row.color}
+                    fontSize={16}
+                    fontWeight={800}
+                    fontFamily={GEIST}
+                  >
+                    {Math.round(row.prob * 100)}%
+                  </text>
+                  <text
+                    x={padLeft + plotW + 10}
+                    y={row.labelY + 13}
+                    fill={row.color}
+                    fontSize={11.5}
+                    fontWeight={600}
+                    opacity={0.9}
+                    fontFamily="inherit"
+                  >
+                    {row.label.length > 10 ? `${row.label.slice(0, 9)}…` : row.label}
+                  </text>
+                </>
+              ) : (
+                <text
+                  x={padLeft + plotW + 10}
+                  y={row.labelY + 4}
+                  fill={row.color}
+                  fontSize={13}
+                  fontWeight={700}
+                  fontFamily={GEIST}
+                >
+                  {Math.round(row.prob * 100)}%
+                </text>
+              )}
             </g>
           ))}
         </svg>

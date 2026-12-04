@@ -8,6 +8,7 @@ import PostCard from '@/components/PostCard'
 import FeedControlBar from '@/components/FeedControlBar'
 import ReplyComposer from '@/components/ReplyComposer'
 import MultiOutcomeChart, { OUTCOME_COLORS, type ChartSeries } from '@/components/MultiOutcomeChart'
+import SportsMarketView from '@/components/SportsMarketView'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { useVoteStore } from '@/stores/useVoteStore'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -17,7 +18,7 @@ import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { canPost, MIN_POSITION_USD } from '@/lib/postGate'
 import {
   buildClaim, buildClosePosition, executePredTx, fetchEvent, fetchMarket, fetchMarketHistory,
-  fmtCents, isJupMarketId, sendSignedToRpc, toMarketRef, yesProbability,
+  fmtCents, isJupMarketId, isSportsMatchupEvent, sendSignedToRpc, toMarketRef, yesProbability,
   type ChartRange, type PredEvent, type PredMarket, type PredPosition, type PricePoint,
 } from '@/lib/jupPredict'
 import { rankAndFilterPosts } from '@/lib/ranking'
@@ -295,6 +296,11 @@ export default function MarketView() {
     } finally {
       setPosting(false)
     }
+  }
+
+  // Route head-to-head sports & esports matchups to the dedicated sports broadcast layout
+  if (market && event && isSportsMatchupEvent(event)) {
+    return <SportsMarketView key={event.eventId} event={event} primaryMarket={market} />
   }
 
   return (
