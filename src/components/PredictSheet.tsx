@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/useAuthStore'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { COPY_FEE_BPS, computeCopyFeeUsd, recordCopyTrade } from '@/lib/copyFee'
+import { fetchUsdcBalance } from '@/lib/portfolio'
 import {
   buildBuyOrder, executePredTx, fetchEvent, fetchMarket, fetchOrderbook, fmtCents,
   MIN_ORDER_USD, simulateBuyLiquidity,
@@ -18,7 +19,7 @@ import {
 const YES = '#15994E'
 const NO = '#C93B44'
 const GEIST = "'Geist', system-ui, sans-serif"
-const SLIDER_MAX = 250
+const FALLBACK_SLIDER_MAX = 250
 
 type Phase =
   | { kind: 'idle' }
@@ -56,6 +57,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   const [market, setMarket] = useState<PredMarket | null>(null)
   const [event, setEvent] = useState<PredEvent | null>(null)
   const [orderbook, setOrderbook] = useState<PredOrderbook | null>(null)
+  const [usdcBalance, setUsdcBalance] = useState<number | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [quote, setQuote] = useState<PredOrderQuote | null>(null)
   const [quoteError, setQuoteError] = useState<string | null>(null)
@@ -89,6 +91,15 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
     const id = setInterval(load, 15_000)
     return () => { ctrl.abort(); clearInterval(id) }
   }, [marketId])
+
+  useEffect(() => {
+    if (!wallet?.address) { setUsdcBalance(null); return }
+    let cancelled = false
+    fetchUsdcBalance(wallet.address)
+      .then((bal) => { if (!cancelled) setUsdcBalance(bal) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [wallet?.address])
 
   const liquidity = useMemo(
     () => (orderbook ? simulateBuyLiquidity(orderbook, isYes, amount) : null),
@@ -154,8 +165,15 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   const subtitle = multi ? market?.title : null
   const image = market?.imageUrl || event?.imageUrl
 
-  const maxFillable = liquidity ? Math.floor(liquidity.totalAvailableUsd) : SLIDER_MAX
-  const effectiveSliderMax = liquidity && !liquidity.noLiquidity ? Math.max(MIN_ORDER_USD, Math.min(SLIDER_MAX, maxFillable)) : SLIDER_MAX
+  // Slider max = real liquidity available to bet (bounded by wallet USDC balance if funded)
+  const bookMax = liquidity && !liquidity.noLiquidity ? Math.floor(liquidity.totalAvailableUsd) : null
+  const walletCap = usdcBalance != null && usdcBalance >= MIN_ORDER_USD ? Math.floor(usdcBalance) : null
+  const effectiveSliderMax = Math.max(
+    MIN_ORDER_USD,
+    bookMax != null && walletCap != null
+      ? Math.min(bookMax, walletCap)
+      : bookMax ?? walletCap ?? FALLBACK_SLIDER_MAX,
+  )
 
   const buttonLabel = !authenticated
     ? 'Sign in to trade'
@@ -254,7 +272,9 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
             {/* Amount */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 18 }}>
               <span className="trade-label">Amount</span>
-              <span style={{ fontSize: 12, color: C.secondary }}>Paid in USDC</span>
+              <span style={{ fontSize: 12, color: C.secondary, fontFamily: GEIST }}>
+                {usdcBalance != null ? `Bal ${fmtUsd(usdcBalance)} USDC` : 'Paid in USDC'}
+              </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 8, height: 48, padding: '0 14px', borderRadius: 12, background: '#0B0B0E', border: `1px solid ${C.divider}` }}>
               <span style={{ fontSize: 22, fontWeight: 600, color: C.secondary, fontFamily: GEIST }}>$</span>
@@ -280,7 +300,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
               />
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 11.5, color: C.secondary, fontFamily: GEIST }}>
                 <span>${MIN_ORDER_USD}</span>
-                <span>${effectiveSliderMax}</span>
+                <span>{fmtCompactUsd(effectiveSliderMax)} max</span>
               </div>
             </div>
 

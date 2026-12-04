@@ -23,6 +23,15 @@ function solPriceUsd(): Promise<number> {
   return solPx.p
 }
 
+/** USDC balance held in a Solana wallet, in USD. */
+export async function fetchUsdcBalance(address: string): Promise<number> {
+  const [{ PublicKey }, conn] = await Promise.all([import('@solana/web3.js'), getConnection()])
+  const owner = new PublicKey(address)
+  return conn.getParsedTokenAccountsByOwner(owner, { mint: new PublicKey(USDC_MINT) })
+    .then((r) => r.value.reduce((s, a) => s + (a.account.data.parsed?.info?.tokenAmount?.uiAmount ?? 0), 0))
+    .catch(() => 0)
+}
+
 /** SOL + USDC held in the wallet, in USD. */
 export async function fetchWalletUsd(address: string): Promise<number> {
   const [{ PublicKey }, conn, px] = await Promise.all([import('@solana/web3.js'), getConnection(), solPriceUsd()])

@@ -201,7 +201,7 @@ export interface BuyLiquidityAnalysis {
   lowLiquidityWarning: boolean
 }
 
-function parseBookSide(raw: unknown): BookLevel[] {
+function parseBookSide(raw: unknown, inDollars: boolean): BookLevel[] {
   if (!Array.isArray(raw)) return []
   const levels: BookLevel[] = []
   for (const entry of raw) {
@@ -216,7 +216,7 @@ function parseBookSide(raw: unknown): BookLevel[] {
     }
     if (rawPx <= 0 || size <= 0) continue
     // Normalize cents (1..99) or micro-USD to 0..1 USD
-    const price = rawPx > 1000 ? rawPx / MICRO : rawPx > 1 ? rawPx / 100 : rawPx
+    const price = rawPx > 1000 ? rawPx / MICRO : !inDollars || rawPx >= 1 ? rawPx / 100 : rawPx
     if (price > 0 && price < 1) {
       levels.push({ price, size })
     }
@@ -232,11 +232,11 @@ export async function fetchOrderbook(marketId: string, signal?: AbortSignal): Pr
     const j = await call<any>(`/orderbook/${encodeURIComponent(marketId)}`, { signal })
     const root = j?.orderbook ?? j?.data ?? j
     if (!root || typeof root !== 'object') return null
-    const yesRaw = root.yes_dollars ?? root.yes ?? []
-    const noRaw = root.no_dollars ?? root.no ?? []
+    const hasYesDollars = Array.isArray(root.yes_dollars)
+    const hasNoDollars = Array.isArray(root.no_dollars)
     return {
-      yesBids: parseBookSide(yesRaw),
-      noBids: parseBookSide(noRaw),
+      yesBids: parseBookSide(hasYesDollars ? root.yes_dollars : root.yes ?? [], hasYesDollars),
+      noBids: parseBookSide(hasNoDollars ? root.no_dollars : root.no ?? [], hasNoDollars),
     }
   } catch {
     return null
