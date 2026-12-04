@@ -190,20 +190,30 @@ interface Props {
   post: Post
   thread?: ForumThread
   showMarket?: boolean
+  holdingLabel?: string
   onSelectBoard?: (slug: string) => void
 }
 
-export default function PostCard({ post, thread, showMarket = true, onSelectBoard }: Props) {
+export default function PostCard({ post, thread, showMarket = true, holdingLabel, onSelectBoard }: Props) {
   const call = post.predPosition ? predCallStats(post.predPosition, post.market) : null
   const pnl = post.jupPosition?.pnl ?? call?.pnl ?? null
   const settled = post.jupPosition ? !post.jupPosition.isOpen : call ? !call.open : false
   const isChrome = !!post.platinum || (pnl != null && pnl >= 10_000)
   const isRekt = !isChrome && pnl != null && pnl < 0 && settled
   const marketVariant: MarketVariant = isChrome ? 'chrome' : isRekt ? 'rekt' : 'standard'
-  return <PostCardInner post={post} thread={thread} showMarket={showMarket} onSelectBoard={onSelectBoard} marketVariant={marketVariant} />
+  return (
+    <PostCardInner
+      post={post}
+      thread={thread}
+      showMarket={showMarket}
+      holdingLabel={holdingLabel}
+      onSelectBoard={onSelectBoard}
+      marketVariant={marketVariant}
+    />
+  )
 }
 
-function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant }: Props & { marketVariant: MarketVariant }) {
+function PostCardInner({ post, thread, showMarket, holdingLabel, onSelectBoard, marketVariant }: Props & { marketVariant: MarketVariant }) {
   const navigate = useNavigate()
   const [likersOpen, setLikersOpen] = useState(false)
   const [voteGateMsg, setVoteGateMsg] = useState<string | null>(null)
@@ -273,14 +283,15 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
   const endsLabel = call?.open && market?.endDate
     ? `Ends: ${new Date(market.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
     : null
+  const holdingSuffix = holdingLabel ? ` · ${holdingLabel}` : ''
   const perpReceiptText = jup
     ? jup.isOpen
       ? 'Opened position'
       : `Closed @ ${fmtPerpPx(resolveHlExitPx(jup))}`
     : pred && call
       ? pred.isOpen
-        ? `Bought ${call.sideLabel} @ ${fmtCents(pred.avgPx)} · ${fmtCompactUsd(call.costUsd)}`
-        : `Sold ${call.sideLabel} @ ${fmtCents(pred.markPx)} · ${fmtCompactUsd(call.costUsd)}`
+        ? `Bought ${call.sideLabel}${holdingSuffix} @ ${fmtCents(pred.avgPx)} · ${fmtCompactUsd(call.costUsd)}`
+        : `Sold ${call.sideLabel}${holdingSuffix} @ ${fmtCents(pred.markPx)} · ${fmtCompactUsd(call.costUsd)}`
       : null
 
   return (
@@ -379,6 +390,48 @@ function PostCardInner({ post, thread, showMarket, onSelectBoard, marketVariant 
               cardVariant={marketVariant}
             />
           )}
+
+          {/* Compact holder + home-feed PnL strip when inside MarketView (showMarket={false}) */}
+          {!showMarket && !jup && pred && call && (() => {
+            const pnlColor = call.pnl >= 0 ? '#00C805' : '#EB2E2B'
+            const variantClass = marketVariant === 'chrome' ? 'chrome-card' : marketVariant === 'rekt' ? 'rekt-card' : 'standard-card'
+            return (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={variantClass}
+                style={{
+                  marginTop: 10, padding: '8px 11px', borderRadius: 10,
+                  backgroundColor: marketVariant === 'standard' ? '#0D0D10' : undefined,
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, flex: 1 }}>
+                  <span
+                    style={{
+                      flexShrink: 0, padding: '2px 7px', borderRadius: 999,
+                      background: `${callColor}1F`, border: `1px solid ${callColor}55`,
+                      fontSize: 11.5, fontWeight: 700, color: callColor, fontFamily: GEIST,
+                    }}
+                  >
+                    {call.sideLabel}
+                  </span>
+                  <span style={{ fontSize: 12.5, color: '#EDEDF0', fontFamily: GEIST, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {holdingLabel
+                      ? `${holdingLabel} · ${call.open ? fmtPositionUsd(call.valueUsd) : `${fmtCents(call.avgPx)} → ${fmtCents(call.exitPx)}`}`
+                      : call.open
+                        ? `Position ${fmtPositionUsd(call.valueUsd)}`
+                        : `${fmtCents(call.avgPx)} → ${fmtCents(call.exitPx)}`}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', flexShrink: 0 }}>
+                  <span style={{ fontSize: 13.5, fontWeight: 600, color: pnlColor, fontFamily: GEIST }}>{fmtPerpPnl(call.pnl)}</span>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: pnlColor, fontFamily: GEIST }}>
+                    {call.pnlPct >= 0 ? '+' : '-'}{Math.round(Math.abs(call.pnlPct))}%
+                  </span>
+                </div>
+              </div>
+            )
+          })()}
 
           {/* Action row — strictly aligned under the position box */}
           {(() => {

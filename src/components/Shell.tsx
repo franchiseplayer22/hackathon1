@@ -35,16 +35,23 @@ function MobileShell() {
   const { pathname } = useLocation()
 
   const isReels = pathname === '/reels' || pathname.startsWith('/reels/')
+  const isMarket = pathname.startsWith('/market/')
 
   return (
     <div className="app-shell" style={{ position: 'relative', background: isReels ? '#000' : undefined }}>
       <div
         className="scroll-view"
-        style={isReels ? { paddingBottom: 0, overflow: 'hidden', flex: 1, minHeight: 0, background: '#000' } : { paddingBottom: 90 }}
+        style={
+          isReels
+            ? { paddingBottom: 0, overflow: 'hidden', flex: 1, minHeight: 0, background: '#000' }
+            : isMarket
+              ? { paddingBottom: 0 }
+              : { paddingBottom: 90 }
+        }
       >
         <Outlet />
       </div>
-      <nav style={isReels ? {
+      {!isMarket && <nav style={isReels ? {
         position: 'relative',
         flexShrink: 0,
         width: '100%',
@@ -93,7 +100,7 @@ function MobileShell() {
             </button>
           )
         })}
-      </nav>
+      </nav>}
     </div>
   )
 }

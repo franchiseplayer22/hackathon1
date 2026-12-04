@@ -64,6 +64,8 @@ export interface PredMarket {
   sellYes: number
   sellNo: number
   volume: number
+  /** Polymarket YES CLOB token ID when available (used for live historical charts). */
+  clobTokenId: string | null
 }
 
 export interface PredEvent {
@@ -96,6 +98,7 @@ function parseMarket(r: any, eventId?: string): PredMarket {
     sellYes: micro(p.sellYesPriceUsd),
     sellNo: micro(p.sellNoPriceUsd),
     volume: num(p.volume),
+    clobTokenId: Array.isArray(r.clobTokenIds) && r.clobTokenIds[0] ? String(r.clobTokenIds[0]) : null,
   }
 }
 
@@ -158,6 +161,120 @@ export function fetchEvent(eventId: string): Promise<PredEvent> {
 
 export async function fetchMarket(marketId: string, signal?: AbortSignal): Promise<PredMarket> {
   return parseMarket(await call<any>(`/markets/${encodeURIComponent(marketId)}`, { signal }))
+}
+
+// ───────────────────────────── Price History / Charts ─────────────────────────────
+
+export type ChartRange = '1H' | '6H' | '1D' | '1W' | '1M' | 'MAX'
+
+export interface PricePoint {
+  /** Unix timestamp in seconds. */
+  t: number
+  /** YES probability (0–1). */
+  p: number
+}
+
+const PM_RANGE_PARAMS: Record<ChartRange, { interval: string; fidelity: number; windowSec: number }> = {
+  '1H':  { interval: '1h',  fidelity: 1,   windowSec: 3600 },
+  '6H':  { interval: '6h',  fidelity: 5,   windowSec: 6 * 3600 },
+  '1D':  { interval: '1d',  fidelity: 15,  windowSec: 24 * 3600 },
+  '1W':  { interval: '1w',  fidelity: 60,  windowSec: 7 * 24 * 3600 },
+  '1M':  { interval: '1m',  fidelity: 240, windowSec: 30 * 24 * 3600 },
+  'MAX': { interval: 'max', fidelity: 720, windowSec: 0 },
+}
+
+const historyCache = new Map<string, { at: number; points: PricePoint[] }>()
+
+function downsample(pts: PricePoint[], maxPts = 120): PricePoint[] {
+  if (pts.length <= maxPts) return pts
+  const out: PricePoint[] = []
+  const step = (pts.length - 1) / (maxPts - 1)
+  for (let i = 0; i < maxPts; i++) {
+    out.push(pts[Math.round(i * step)])
+  }
+  return out
+}
+
+/**
+ * Fetches live historical YES probability points for a Jupiter Prediction market.
+ * Uses Polymarket CLOB prices-history when a clobTokenId is present, falling back to
+ * Jupiter's native `/forecast` endpoint (covers Kalshi + Polymarket).
+ */
+export async function fetchMarketHistory(
+  market: Pick<PredMarket, 'marketId' | 'clobTokenId' | 'buyYes' | 'sellYes'>,
+  range: ChartRange,
+  signal?: AbortSignal,
+): Promise<PricePoint[]> {
+  const key = `${market.marketId}:${range}`
+  const cached = historyCache.get(key)
+  if (cached && Date.now() - cached.at < 60_000) return cached.points
+
+  const cfg = PM_RANGE_PARAMS[range]
+  let pts: PricePoint[] = []
+
+  if (market.clobTokenId) {
+    try {
+      const q = new URLSearchParams({
+        market: market.clobTokenId,
+        interval: cfg.interval,
+        fidelity: String(cfg.fidelity),
+      })
+      const res = await fetch(`https://clob.polymarket.com/prices-history?${q}`, { signal })
+      if (res.ok) {
+        const j = await res.json() as { history?: Array<{ t?: number; p?: number }> }
+        if (Array.isArray(j.history)) {
+          pts = j.history
+            .filter((x) => typeof x.t === 'number' && typeof x.p === 'number' && Number.isFinite(x.p))
+            .map((x) => ({ t: x.t!, p: Math.max(0, Math.min(1, x.p!)) }))
+        }
+      }
+    } catch {
+      // Fall through to Jupiter /forecast
+    }
+  }
+
+  if (pts.length < 2) {
+    try {
+      const j = await call<{ forecast_history?: Array<{ end_period_ts?: number; numerical_forecast?: number; raw_numerical_forecast?: number }> }>(
+        `/forecast?marketId=${encodeURIComponent(market.marketId)}`,
+        { signal },
+      )
+      const raw = Array.isArray(j.forecast_history) ? j.forecast_history : []
+      let mapped: PricePoint[] = raw
+        .map((x) => {
+          const t = num(x.end_period_ts)
+          const rawP = num(x.numerical_forecast ?? x.raw_numerical_forecast)
+          const p = rawP > 1 ? rawP / 100 : rawP
+          return { t, p: Math.max(0, Math.min(1, p)) }
+        })
+        .filter((x) => x.t > 0 && Number.isFinite(x.p))
+        .sort((a, b) => a.t - b.t)
+
+      if (cfg.windowSec > 0 && mapped.length > 2) {
+        const cutoff = mapped[mapped.length - 1].t - cfg.windowSec
+        const windowed = mapped.filter((x) => x.t >= cutoff)
+        if (windowed.length >= 2) mapped = windowed
+      }
+      pts = mapped
+    } catch {
+      // Leave empty if unavailable
+    }
+  }
+
+  const liveP = yesProbability(market)
+  const nowSec = Math.floor(Date.now() / 1000)
+  if (pts.length > 0) {
+    const last = pts[pts.length - 1]
+    if (nowSec - last.t > 30 || Math.abs(last.p - liveP) > 0.002) {
+      pts = [...pts, { t: Math.max(nowSec, last.t + 1), p: liveP }]
+    }
+  }
+
+  const finalPts = downsample(pts, 120)
+  if (finalPts.length >= 2) {
+    historyCache.set(key, { at: Date.now(), points: finalPts })
+  }
+  return finalPts
 }
 
 // ───────────────────────────── Orderbook & Liquidity ─────────────────────────────
