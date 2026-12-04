@@ -1128,8 +1128,9 @@ function MobileReelSlide({
     }
   }, [getVideoElement, userPaused])
 
-  const openSiblings: Array<{ id: string; title: string; prob: number; outcomes: [string, string] }> = (() => {
+  const openSiblings: Array<{ id: string; title: string; prob: number; outcomes: [string, string]; imageUrl: string | null }> = (() => {
     if (eventData && eventData.markets.length > 0) {
+      const evImg = eventData.imageUrl || null
       return eventData.markets
         .filter((m) => m.status === 'open')
         .map((m) => ({
@@ -1137,6 +1138,7 @@ function MobileReelSlide({
           title: m.title,
           prob: yesProbOf(m),
           outcomes: [m.outcomes[0] || 'Yes', m.outcomes[1] || 'No'] as [string, string],
+          imageUrl: m.imageUrl && m.imageUrl !== evImg ? m.imageUrl : null,
         }))
         .sort((a, b) => b.prob - a.prob)
     }
@@ -1147,6 +1149,7 @@ function MobileReelSlide({
           title: s.label,
           prob: Math.max(0.01, Math.min(0.99, s.probability)),
           outcomes: ['Yes', 'No'] as [string, string],
+          imageUrl: null,
         }))
         .sort((a, b) => b.prob - a.prob)
     }
@@ -1716,7 +1719,7 @@ function MobileReelSlide({
                     style={{
                       width: '100%',
                       minHeight: 56,
-                      padding: '12px 14px 12px 16px',
+                      padding: sib.imageUrl ? '10px 14px 10px 12px' : '12px 14px 12px 16px',
                       borderRadius: 14,
                       background: 'transparent',
                       border: selected ? `1.5px solid ${YUSO_GREEN}` : '1px solid rgba(255,255,255,0.26)',
@@ -1729,6 +1732,22 @@ function MobileReelSlide({
                       transition: 'border-color 0.14s ease',
                     }}
                   >
+                    {sib.imageUrl && (
+                      <img
+                        src={sib.imageUrl}
+                        alt=""
+                        loading="lazy"
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 9,
+                          objectFit: 'cover',
+                          flexShrink: 0,
+                          background: '#16161B',
+                        }}
+                      />
+                    )}
                     <span
                       style={{
                         flex: 1,

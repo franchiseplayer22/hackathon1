@@ -328,6 +328,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
               {submarkets.map((m) => {
                 const active = m.marketId === activeMarketId
                 const px = m.buyYes || m.sellYes || 0
+                const subThumb = m.imageUrl && m.imageUrl !== event?.imageUrl ? m.imageUrl : null
                 return (
                   <button
                     key={m.marketId}
@@ -336,12 +337,21 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
                     onClick={() => selectSubmarket(m)}
                     style={{
                       display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
-                      width: '100%', minHeight: 48, padding: '8px 12px', borderRadius: 12,
+                      width: '100%', minHeight: 48, padding: subThumb ? '7px 12px 7px 10px' : '8px 12px', borderRadius: 12,
                       background: active ? 'rgba(0, 200, 5, 0.08)' : 'transparent',
                       border: active ? '1.5px solid #00C805' : '1px solid rgba(255, 255, 255, 0.22)',
                       cursor: busy ? 'default' : 'pointer', fontFamily: 'inherit', textAlign: 'left',
                     }}
                   >
+                    {subThumb && (
+                      <img
+                        src={subThumb}
+                        alt=""
+                        loading="lazy"
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
+                        style={{ width: 30, height: 30, borderRadius: 8, objectFit: 'cover', flexShrink: 0, background: '#16161B' }}
+                      />
+                    )}
                     <span style={{ fontSize: 14, fontWeight: 600, color: '#fff', flex: 1, minWidth: 0 }} className="truncate">
                       {m.title}
                     </span>
