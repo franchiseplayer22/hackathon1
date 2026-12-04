@@ -4,7 +4,7 @@ import { ChevronLeft, Share2 } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import PostCard, { COIN_LOGO, fmtPerpPnl } from '@/components/PostCard'
 import PerpCandleChart, { CANDLE_DOWN, CANDLE_UP } from '@/components/PerpCandleChart'
-import { fetchMarketStats, isJupCoin, type JupCoin, type JupMarketStats } from '@/lib/jupPerps'
+import { ALL_PERP_COINS, fetchMarketStats, isPerpCoin, PERP_META, type JupMarketStats, type PerpCoin } from '@/lib/jupPerps'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { usePositionStore } from '@/stores/usePositionStore'
 import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
@@ -13,19 +13,21 @@ import { useAuthStore } from '@/stores/useAuthStore'
 import { rankAndFilterPosts } from '@/lib/ranking'
 
 const GEIST = "'Geist', system-ui, sans-serif"
-const COINS: JupCoin[] = ['SOL', 'ETH', 'BTC']
+const COINS: PerpCoin[] = ALL_PERP_COINS
 
 function fmtPx(px: number): string {
   if (!px) return '—'
   if (px >= 1000) return `$${px.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-  return `$${px.toFixed(2)}`
+  if (px >= 1) return `$${px.toFixed(2)}`
+  return `$${px.toFixed(4)}`
 }
 
 export default function PerpView() {
   const { coin: rawCoin = 'SOL' } = useParams<{ coin: string }>()
   const navigate = useNavigate()
   const upper = rawCoin.toUpperCase()
-  const coin: JupCoin = isJupCoin(upper) ? upper : 'SOL'
+  const coin: PerpCoin = isPerpCoin(upper) ? upper : 'SOL'
+  const meta = PERP_META[coin]
 
   const [stats, setStats] = useState<JupMarketStats | null>(null)
   const [tab, setTab] = useState<'Feed' | 'Positions'>('Feed')
@@ -97,7 +99,7 @@ export default function PerpView() {
             <ChevronLeft size={20} color="#fff" />
           </button>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div className="no-scrollbar" style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', flex: 1, minWidth: 0 }}>
             {COINS.map((c) => {
               const on = c === coin
               return (
@@ -106,16 +108,16 @@ export default function PerpView() {
                   type="button"
                   onClick={() => navigate(`/perp/${c}`, { replace: true })}
                   style={{
-                    display: 'inline-flex', alignItems: 'center', gap: 5,
-                    height: 32, padding: '0 12px', borderRadius: 999,
+                    flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5,
+                    height: 32, padding: '0 11px', borderRadius: 999,
                     background: on ? 'rgba(255,255,255,0.12)' : 'transparent',
                     border: on ? '1px solid rgba(255,255,255,0.4)' : `1px solid ${C.divider}`,
                     color: on ? '#fff' : C.secondary,
-                    fontSize: 13, fontWeight: on ? 700 : 500, fontFamily: GEIST,
-                    cursor: 'pointer',
+                    fontSize: 12.5, fontWeight: on ? 700 : 500, fontFamily: GEIST,
+                    cursor: 'pointer', whiteSpace: 'nowrap',
                   }}
                 >
-                  {COIN_LOGO[c] && <img src={COIN_LOGO[c]} alt={c} style={{ width: 15, height: 15, borderRadius: '50%' }} />}
+                  {COIN_LOGO[c] && <img src={COIN_LOGO[c]} alt={c} style={{ width: 15, height: 15, borderRadius: '50%', objectFit: 'cover' }} />}
                   {c}
                 </button>
               )
@@ -147,10 +149,19 @@ export default function PerpView() {
                 <img src={COIN_LOGO[coin]} alt={coin} style={{ width: 38, height: 38, borderRadius: '50%', background: '#141418', padding: 4 }} />
               )}
               <div>
-                <div style={{ fontSize: 18, fontWeight: 700, color: '#fff', fontFamily: GEIST, lineHeight: '21px' }}>
-                  {coin}-PERP
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  <span style={{ fontSize: 18, fontWeight: 700, color: '#fff', fontFamily: GEIST, lineHeight: '21px' }}>
+                    {coin}-PERP
+                  </span>
+                  {meta.engine === 'GUM' && (
+                    <span style={{ fontSize: 10.5, fontWeight: 700, color: '#A1A1AA', background: '#18181F', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 999, padding: '2px 7px', letterSpacing: 0.3 }}>
+                      GUM BETA
+                    </span>
+                  )}
                 </div>
-                <div style={{ fontSize: 12, color: C.secondary }}>Jupiter Perps · up to 100×</div>
+                <div style={{ fontSize: 12, color: C.secondary }}>
+                  Jupiter Perps · {meta.engine === 'GUM' ? 'Orderbook' : 'JLP'} · up to {meta.maxLev}×
+                </div>
               </div>
             </div>
 

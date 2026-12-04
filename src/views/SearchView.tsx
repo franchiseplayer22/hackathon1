@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, X } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { fetchEvents, searchEvents, yesProbability, type PredEvent } from '@/lib/jupPredict'
+import { ALL_PERP_COINS } from '@/lib/jupPerps'
 import { COIN_LOGO } from '@/components/PostCard'
 
 interface MarketSearchResult { id: string; slug: string; title: string; imageUrl: string | null; probability: number | null; volume: number }
@@ -114,22 +115,22 @@ export default function SearchView() {
           {!query && (
             <div style={{ padding: '14px 16px 8px' }}>
               <div className="trade-label" style={{ marginBottom: 8 }}>Jupiter Perps · Live Charts</div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                {(['SOL', 'ETH', 'BTC'] as const).map((coin) => (
+              <div className="no-scrollbar" style={{ display: 'flex', gap: 8, overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                {ALL_PERP_COINS.map((coin) => (
                   <button
                     key={coin}
                     type="button"
                     onClick={() => navigate(`/perp/${coin}`)}
                     className="pressable"
                     style={{
-                      flex: 1, height: 42, borderRadius: 12,
+                      flexShrink: 0, height: 38, padding: '0 13px', borderRadius: 12,
                       background: '#0D0D10', border: `1px solid ${C.divider}`,
                       display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
-                      color: '#fff', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+                      color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
                     }}
                   >
-                    {COIN_LOGO[coin] && <img src={COIN_LOGO[coin]} alt={coin} style={{ width: 18, height: 18, borderRadius: '50%' }} />}
-                    <span>{coin}-PERP</span>
+                    {COIN_LOGO[coin] && <img src={COIN_LOGO[coin]} alt={coin} style={{ width: 17, height: 17, borderRadius: '50%', objectFit: 'cover' }} />}
+                    <span>{coin}</span>
                   </button>
                 ))}
               </div>

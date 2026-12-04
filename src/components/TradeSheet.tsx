@@ -13,7 +13,7 @@ import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { COPY_FEE_BPS, computeCopyFeeUsd, recordCopyTrade } from '@/lib/copyFee'
 import {
-  buildOpenPosition, executeSignedTx, fetchMarketStats,
+  buildOpenPosition, executeSignedTx, fetchMarketStats, isJupCoin, PERP_META,
   MAX_LEVERAGE, MIN_COLLATERAL_USD, MIN_LEVERAGE,
   type JupMarketStats, type OpenPositionQuote, type PayToken,
 } from '@/lib/jupPerps'
@@ -91,22 +91,26 @@ function TradeSheetInner({ prefill, onClose }: { prefill: TradeSheetPrefill; onC
     return () => { ctrl.abort(); clearInterval(id) }
   }, [coin])
 
-  // Live quote from Jupiter (needs a wallet), debounced.
+  const isCoreJlp = isJupCoin(coin)
+  const maxCoinLev = PERP_META[coin].maxLev
+
+  // Live quote from Jupiter JLP (needs a wallet; GUM beta markets route to jup.ag/perps).
   useEffect(() => {
     setQuote(null)
     setQuoteError(null)
-    if (!wallet || belowMin || !payPrice || phase.kind === 'done') return
+    if (!isJupCoin(coin) || !wallet || belowMin || !payPrice || phase.kind === 'done') return
+    const jupCoin = coin
     const ctrl = new AbortController()
     const t = setTimeout(() => {
       buildOpenPosition({
-        walletAddress: wallet.address, coin, side, leverage,
+        walletAddress: wallet.address, coin: jupCoin, side, leverage: Math.min(leverage, maxCoinLev),
         collateralUsd: amount, payToken, payTokenPriceUsd: payPrice,
       }, ctrl.signal)
         .then((b) => setQuote(b.quote))
         .catch((e) => { if (!ctrl.signal.aborted) setQuoteError(e instanceof Error ? e.message : 'Quote failed') })
     }, 400)
     return () => { ctrl.abort(); clearTimeout(t) }
-  }, [wallet?.address, coin, side, leverage, amount, payToken, payPrice])
+  }, [coin, wallet?.address, side, leverage, maxCoinLev, amount, payToken, payPrice])
 
   // Local estimate until a quote arrives (or when no wallet is connected).
   const est = useMemo(() => {
@@ -124,6 +128,10 @@ function TradeSheetInner({ prefill, onClose }: { prefill: TradeSheetPrefill; onC
   const username = useAuthStore((s) => s.username)
 
   async function submit() {
+    if (!isJupCoin(coin)) {
+      window.open(`https://jup.ag/perps/${side}/USDC-${coin}`, '_blank', 'noopener,noreferrer')
+      return
+    }
     if (!authenticated) { login(); return }
     if (!wallet) { connectWallet(); return }
     if (belowMin || !payPrice || busy) return
@@ -131,7 +139,7 @@ function TradeSheetInner({ prefill, onClose }: { prefill: TradeSheetPrefill; onC
       setPhase({ kind: 'signing' })
       // Rebuild right before signing so the blockhash and price are fresh.
       const built = await buildOpenPosition({
-        walletAddress: wallet.address, coin, side, leverage,
+        walletAddress: wallet.address, coin, side, leverage: Math.min(leverage, maxCoinLev),
         collateralUsd: amount, payToken, payTokenPriceUsd: payPrice,
       })
       const tx = VersionedTransaction.deserialize(Buffer.from(built.serializedTxBase64, 'base64'))
@@ -158,18 +166,20 @@ function TradeSheetInner({ prefill, onClose }: { prefill: TradeSheetPrefill; onC
     }
   }
 
-  const buttonLabel = !authenticated
-    ? 'Sign in to trade'
-    : !wallet
-      ? 'Connect Solana wallet'
-      : belowMin
-        ? `Min ${fmtUsd(MIN_COLLATERAL_USD)} collateral`
-        : phase.kind === 'signing'
-          ? 'Confirm in wallet…'
-          : phase.kind === 'submitting'
-            ? 'Submitting…'
-            : `${side === 'long' ? 'Long' : 'Short'} ${coin} ${leverage.toFixed(1)}×`
-  const buttonDisabled = busy || (authenticated && !!wallet && belowMin)
+  const buttonLabel = !isCoreJlp
+    ? `Trade ${coin} on Jupiter GUM ↗`
+    : !authenticated
+      ? 'Sign in to trade'
+      : !wallet
+        ? 'Connect Solana wallet'
+        : belowMin
+          ? `Min ${fmtUsd(MIN_COLLATERAL_USD)} collateral`
+          : phase.kind === 'signing'
+            ? 'Confirm in wallet…'
+            : phase.kind === 'submitting'
+              ? 'Submitting…'
+              : `${side === 'long' ? 'Long' : 'Short'} ${coin} ${leverage.toFixed(1)}×`
+  const buttonDisabled = isCoreJlp && (busy || (authenticated && !!wallet && belowMin))
 
   return (
     <div className={isDesktop ? 'modal-center-overlay' : 'modal-overlay'} onClick={busy ? undefined : onClose}>

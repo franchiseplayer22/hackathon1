@@ -40,6 +40,11 @@ export const COIN_LOGO: Record<string, string> = {
   SOL:  'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
   ETH:  'https://assets.coingecko.com/coins/images/279/small/ethereum.png',
   BTC:  'https://assets.coingecko.com/coins/images/1/small/bitcoin.png',
+  JUP:  'https://static.jup.ag/jup/icon.png',
+  HYPE: 'https://assets.coingecko.com/coins/images/50882/small/hyperliquid.jpg',
+  BNB:  'https://assets.coingecko.com/coins/images/825/small/bnb-icon2_2x.png',
+  NEAR: 'https://assets.coingecko.com/coins/images/10365/small/near.jpg',
+  ZEC:  'https://assets.coingecko.com/coins/images/486/small/circle-zcash-color.png',
   USDC: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png',
   USDT: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB/logo.png',
 }

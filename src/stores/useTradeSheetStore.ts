@@ -1,8 +1,8 @@
 import { create } from 'zustand'
-import type { JupCoin } from '@/lib/jupPerps'
+import type { PerpCoin } from '@/lib/jupPerps'
 
 export interface TradeSheetPrefill {
-  coin: JupCoin
+  coin: PerpCoin
   side: 'long' | 'short'
   leverage: number
   /** Handle of the poster whose trade is being tailed, if any. */

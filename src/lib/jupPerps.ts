@@ -139,7 +139,22 @@ export async function fetchJupClosedTrades(walletAddress: string, signal?: Abort
 // ───────────────────────────── Trading ─────────────────────────────
 
 export type JupCoin = 'SOL' | 'ETH' | 'BTC'
+export type GumPerpCoin = 'JUP' | 'HYPE' | 'BNB' | 'NEAR' | 'ZEC'
+export type PerpCoin = JupCoin | GumPerpCoin
 export type PayToken = 'SOL' | 'USDC'
+
+export const ALL_PERP_COINS: PerpCoin[] = ['SOL', 'BTC', 'ETH', 'JUP', 'HYPE', 'BNB', 'NEAR', 'ZEC']
+
+export const PERP_META: Record<PerpCoin, { name: string; engine: 'JLP' | 'GUM'; maxLev: number }> = {
+  SOL:  { name: 'Solana',      engine: 'JLP', maxLev: 100 },
+  BTC:  { name: 'Bitcoin',     engine: 'JLP', maxLev: 100 },
+  ETH:  { name: 'Ethereum',    engine: 'JLP', maxLev: 100 },
+  JUP:  { name: 'Jupiter',     engine: 'GUM', maxLev: 50 },
+  HYPE: { name: 'Hyperliquid', engine: 'GUM', maxLev: 50 },
+  BNB:  { name: 'BNB',         engine: 'GUM', maxLev: 50 },
+  NEAR: { name: 'NEAR',        engine: 'GUM', maxLev: 50 },
+  ZEC:  { name: 'Zcash',       engine: 'GUM', maxLev: 25 },
+}
 
 export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 export const SOL_MINT = 'So11111111111111111111111111111111111111112'
@@ -164,16 +179,50 @@ export function isJupCoin(c: string): c is JupCoin {
   return c === 'SOL' || c === 'ETH' || c === 'BTC'
 }
 
+export function isPerpCoin(c: string): c is PerpCoin {
+  return (ALL_PERP_COINS as string[]).includes(c)
+}
+
 export interface JupMarketStats {
   price: number
   change24hPct: number
 }
 
-export async function fetchMarketStats(coin: JupCoin, signal?: AbortSignal): Promise<JupMarketStats> {
-  const res = await fetch(`${JUP_PERPS_API}/market-stats?mint=${COIN_MINT[coin]}`, { signal })
-  if (!res.ok) throw new Error(`Jupiter market stats ${res.status}`)
-  const j = await res.json()
-  return { price: num(j.price), change24hPct: num(j.priceChange24H) }
+const statsCache = new Map<string, { at: number; stats: JupMarketStats }>()
+
+export async function fetchMarketStats(coin: PerpCoin, signal?: AbortSignal): Promise<JupMarketStats> {
+  const cached = statsCache.get(coin)
+  if (cached && Date.now() - cached.at < 5_000) return cached.stats
+
+  let stats: JupMarketStats
+  if (isJupCoin(coin)) {
+    const res = await fetch(`${JUP_PERPS_API}/market-stats?mint=${COIN_MINT[coin]}`, { signal })
+    if (!res.ok) throw new Error(`Jupiter market stats ${res.status}`)
+    const j = await res.json()
+    stats = { price: num(j.price), change24hPct: num(j.priceChange24H) }
+  } else if (coin === 'HYPE') {
+    const res = await fetch('https://api.hyperliquid.xyz/info', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'metaAndAssetCtxs' }),
+      signal,
+    })
+    if (!res.ok) throw new Error(`HYPE stats ${res.status}`)
+    const [meta, ctxs] = (await res.json()) as [{ universe: Array<{ name: string }> }, Array<{ markPx?: string; prevDayPx?: string }>]
+    const idx = meta.universe.findIndex((u) => u.name === 'HYPE')
+    const ctx = idx >= 0 ? ctxs[idx] : null
+    const px = num(ctx?.markPx)
+    const prev = num(ctx?.prevDayPx)
+    stats = { price: px, change24hPct: prev > 0 ? ((px - prev) / prev) * 100 : 0 }
+  } else {
+    const res = await fetch(`https://data-api.binance.vision/api/v3/ticker/24hr?symbol=${coin}USDT`, { signal })
+    if (!res.ok) throw new Error(`${coin} stats ${res.status}`)
+    const j = await res.json()
+    stats = { price: num(j.lastPrice), change24hPct: num(j.priceChangePercent) }
+  }
+
+  statsCache.set(coin, { at: Date.now(), stats })
+  return stats
 }
 
 export interface OpenPositionParams {

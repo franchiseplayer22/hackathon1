@@ -10,7 +10,7 @@ import { usePositionStore } from '@/stores/usePositionStore'
 import { MIN_POSITION_USD } from '@/lib/postGate'
 import { COIN_LOGO } from '@/components/PostCard'
 import RightRail from './RightRail'
-import { fetchMarketStats, type JupCoin, type JupMarketStats } from '@/lib/jupPerps'
+import { ALL_PERP_COINS, fetchMarketStats, type PerpCoin, type JupMarketStats } from '@/lib/jupPerps'
 
 const NAV = [
   { path: '/feed',          icon: Home,         label: 'Feed' },
@@ -20,7 +20,7 @@ const NAV = [
   { path: '/profile',       icon: User,         label: 'Profile' },
 ]
 
-const PERP_MARKETS: JupCoin[] = ['SOL', 'BTC', 'ETH']
+const PERP_MARKETS: PerpCoin[] = ALL_PERP_COINS
 
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(true)
@@ -36,7 +36,7 @@ function Section({ label, children }: { label: string; children: React.ReactNode
 }
 
 /** Ticker row in the style of a scoreboard line: small logo, bold name, live price, 24h change on the right. */
-function PerpRow({ coin, onClick }: { coin: JupCoin; onClick: () => void }) {
+function PerpRow({ coin, onClick }: { coin: PerpCoin; onClick: () => void }) {
   const [stats, setStats] = useState<JupMarketStats | null>(null)
   useEffect(() => {
     const ctrl = new AbortController()
@@ -46,12 +46,18 @@ function PerpRow({ coin, onClick }: { coin: JupCoin; onClick: () => void }) {
     return () => { ctrl.abort(); clearInterval(id) }
   }, [coin])
   const ch = stats?.change24hPct ?? 0
+  const fmtRowPx = (p: number) =>
+    p >= 1000
+      ? `$${p.toLocaleString('en-US', { maximumFractionDigits: 0 })}`
+      : p >= 1
+        ? `$${p.toFixed(2)}`
+        : `$${p.toFixed(3)}`
   return (
-    <button className="side-row" onClick={onClick} title={`${coin}-PERP${stats ? ` · $${stats.price.toLocaleString('en-US', { maximumFractionDigits: stats.price >= 1000 ? 0 : 2 })}` : ''}`}>
-      <img src={COIN_LOGO[coin]} alt={coin} style={{ width: 22, height: 22, objectFit: 'contain', flexShrink: 0 }} />
+    <button className="side-row" onClick={onClick} title={`${coin}-PERP${stats ? ` · ${fmtRowPx(stats.price)}` : ''}`}>
+      <img src={COIN_LOGO[coin]} alt={coin} style={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
       <span className="side-row-name" style={{ fontWeight: 700 }}>{coin}</span>
       <span className="side-num" style={{ color: '#71767B' }}>
-        {stats ? `$${stats.price.toLocaleString('en-US', { maximumFractionDigits: stats.price >= 1000 ? 0 : 2 })}` : ''}
+        {stats ? fmtRowPx(stats.price) : ''}
       </span>
       <span className="side-num" style={{ marginLeft: 'auto', fontWeight: 600, color: ch >= 0 ? '#00C805' : '#F4212E' }}>
         {stats ? `${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%` : ''}

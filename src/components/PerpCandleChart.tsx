@@ -10,7 +10,7 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts'
 import { RotateCcw, ChevronUp, ChevronDown } from 'lucide-react'
-import type { JupCoin } from '@/lib/jupPerps'
+import type { PerpCoin } from '@/lib/jupPerps'
 
 // Exact Nexus candlestick palette: pure black canvas, white UP candles, electric blue DOWN candles
 export const CANDLE_BG = '#000000'
@@ -40,10 +40,50 @@ export interface OhlcCandle {
 
 const klineCache = new Map<string, { at: number; candles: OhlcCandle[] }>()
 
-async function fetchCandles(coin: JupCoin, interval: CandleInterval, limit: number, signal?: AbortSignal): Promise<OhlcCandle[]> {
+async function fetchCandles(coin: PerpCoin, interval: CandleInterval, limit: number, signal?: AbortSignal): Promise<OhlcCandle[]> {
   const key = `${coin}:${interval}:${limit}`
   const cached = klineCache.get(key)
   if (cached && Date.now() - cached.at < 3_500) return cached.candles
+
+  // 0) HYPE live OHLC candles via Hyperliquid public candleSnapshot
+  if (coin === 'HYPE') {
+    try {
+      const granSec = INTERVALS.find((x) => x.id === interval)?.coinbaseGran ?? 900
+      const endTime = Date.now()
+      const startTime = endTime - granSec * limit * 1000
+      const res = await fetch('https://api.hyperliquid.xyz/info', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          type: 'candleSnapshot',
+          req: { coin: 'HYPE', interval, startTime, endTime },
+        }),
+        signal,
+      })
+      if (res.ok) {
+        const raw = await res.json() as any[]
+        if (Array.isArray(raw) && raw.length >= 2) {
+          const candles: OhlcCandle[] = raw
+            .map((r) => ({
+              t: Math.floor(Number(r.t) / 1000),
+              o: Number(r.o),
+              h: Number(r.h),
+              l: Number(r.l),
+              c: Number(r.c),
+            }))
+            .filter((x) => Number.isFinite(x.o) && Number.isFinite(x.c) && x.h >= x.l)
+            .sort((a, b) => a.t - b.t)
+          if (candles.length >= 2) {
+            klineCache.set(key, { at: Date.now(), candles })
+            return candles
+          }
+        }
+      }
+    } catch {
+      // Fall through
+    }
+    return cached?.candles ?? []
+  }
 
   // 1) Binance global market-data mirror (zero API key, works globally incl. US)
   try {
@@ -117,11 +157,12 @@ function fmtPrice(px: number): string {
   if (!Number.isFinite(px) || px <= 0) return '—'
   if (px >= 10_000) return px.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
   if (px >= 100) return px.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return px.toFixed(2)
+  if (px >= 1) return px.toFixed(2)
+  return px.toFixed(4)
 }
 
 interface Props {
-  coin: JupCoin
+  coin: PerpCoin
   livePrice?: number | null
   compact?: boolean
   defaultInterval?: CandleInterval
