@@ -18,7 +18,7 @@ export interface MatchedTweet extends PortedTweet {
   matchedPerp?: JupCoin | null
 }
 
-const LOCAL_CACHE_KEY = 'yuso_twitter_wire_v3'
+const LOCAL_CACHE_KEY = 'yuso_twitter_wire_v4'
 const REFRESH_COOLDOWN_MS = 90_000
 
 function extractStatusId(url: string): string | null {
@@ -151,12 +151,24 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
     })
 
     try {
-      // 1) Read Supabase cache + live wire + Jupiter Prediction market pool in parallel
-      const [supaRes, freshWire, jupPool] = await Promise.all([
+      // 1) Query Supabase specifically for verified matched video reels + matched wire posts
+      //    so unmatched rows in twitter_posts can NEVER starve/push matched reels out of the limit!
+      const [supaVideosRes, supaMatchedRes, freshWire, jupPool] = await Promise.all([
         Promise.resolve(
           supabase
             .from('twitter_posts')
             .select('*')
+            .not('video_url', 'is', null)
+            .not('matched_market_id', 'is', null)
+            .gte('match_score', 8)
+            .order('created_at', { ascending: false })
+            .limit(60),
+        ).catch(() => ({ data: null, error: true })),
+        Promise.resolve(
+          supabase
+            .from('twitter_posts')
+            .select('*')
+            .or('and(matched_market_id.not.is.null,match_score.gte.8),matched_perp_coin.not.is.null')
             .order('created_at', { ascending: false })
             .limit(80),
         ).catch(() => ({ data: null, error: true })),
@@ -164,13 +176,16 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
         getJupPredictionPool(force).catch(() => []),
       ])
 
-      const supaTweets: PortedTweet[] = Array.isArray((supaRes as any)?.data)
-        ? (supaRes as any).data.map(normalizeCachedRow)
+      const supaVideos: PortedTweet[] = Array.isArray((supaVideosRes as any)?.data)
+        ? (supaVideosRes as any).data.map(normalizeCachedRow)
+        : []
+      const supaMatched: PortedTweet[] = Array.isArray((supaMatchedRes as any)?.data)
+        ? (supaMatchedRes as any).data.map(normalizeCachedRow)
         : []
 
-      // Merge fresh wire + Supabase cache (dedupe by tweetId, preserve videoUrl + cached/Grok matches)
+      // Merge matched video reels + matched posts + fresh wire (preserve videoUrl + verified Grok matches)
       const byId = new Map<string, PortedTweet>()
-      for (const t of supaTweets) byId.set(t.tweetId, t)
+      for (const t of [...supaVideos, ...supaMatched]) byId.set(t.tweetId, t)
       for (const t of freshWire) {
         const existing = byId.get(t.tweetId)
         byId.set(t.tweetId, {
@@ -185,29 +200,48 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
       }
 
       // Dedupe across tweetId, canonical status ID, videoUrl, and normalized headline text
-      // (prevents TreeNews / Grok / multi-source reposts from showing the same post twice)
       const allSorted = dedupeTweets(Array.from(byId.values()))
-      const videoItems = allSorted.filter((t) => Boolean(t.videoUrl)).slice(0, 45)
+      const videoItems = allSorted.filter((t) => Boolean(t.videoUrl)).slice(0, 50)
       const nonVideoItems = allSorted.filter((t) => !t.videoUrl).slice(0, 35)
       const merged = [...videoItems, ...nonVideoItems]
 
-      // 2) Match every tweet to live Jupiter Prediction markets + Jupiter Perps
+      // 2) Pre-hydrate unique cached Jupiter marketIds in gentle batches of 4
+      //    (prevents keyless 429 bursts that would otherwise drop valid reels!)
       const existingById = new Map(get().tweets.map((t) => [t.tweetId, t]))
+      const poolMarketIds = new Set<string>()
+      for (const ev of jupPool) {
+        poolMarketIds.add(ev.eventId)
+        for (const m of ev.markets) poolMarketIds.add(m.marketId)
+      }
+      const uniqueIdsToWarm = Array.from(
+        new Set(
+          merged
+            .map((t) => (t.matchedMarketId && (t.matchScore ?? 0) >= 8 ? t.matchedMarketId : null))
+            .filter((id): id is string => Boolean(id) && !poolMarketIds.has(id!)),
+        ),
+      )
+      for (let i = 0; i < uniqueIdsToWarm.length; i += 4) {
+        const batch = uniqueIdsToWarm.slice(i, i + 4)
+        await Promise.all(
+          batch.map((id) =>
+            matchTweetToJupiter({ body: '', category: 'news', cachedMarketId: id, pool: jupPool }).catch(() => null),
+          ),
+        )
+      }
+
+      // 3) Match every tweet to live Jupiter Prediction markets + Jupiter Perps
       const matched: MatchedTweet[] = await Promise.all(
-        merged.map(async (tweet, idx) => {
+        merged.map(async (tweet) => {
           const prev = existingById.get(tweet.tweetId)
           if (!force && prev?.matchedMarket && !tweet.matchedMarketId) {
             return { ...tweet, matchedMarket: prev.matchedMarket, matchedPerp: prev.matchedPerp }
           }
           const isGrokVerified = tweet.source === 'grok-reels-video'
           // Only trust LLM-verified matches (>= 8) or manual user picks (10) from cache;
-          // drop any old stale low-score / unscored client-side keyword matches
           const trustedMarketId =
             tweet.matchedMarketId && tweet.matchScore != null && tweet.matchScore >= 8
               ? tweet.matchedMarketId
               : null
-          // For Grok-curated video reels: ONLY trust Grok's explicit match (or manual user match),
-          // never let client-side keyword search hallucinate unrelated markets onto unmatched clips.
           if (isGrokVerified && !trustedMarketId && !tweet.matchedPerpCoin) {
             return { ...tweet, matchedMarket: null, matchedMarketId: null, matchedPerp: null }
           }
@@ -219,10 +253,12 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
             pool: jupPool,
             allowRemoteSearch: false,
           })
+          // If Jupiter transiently failed for a previously hydrated verified reel, keep previous market
+          const finalMarket = res.market ?? (prev?.matchedMarket && prev.matchedMarketId === trustedMarketId ? prev.matchedMarket : null)
           return {
             ...tweet,
-            matchedMarket: res.market,
-            matchedMarketId: res.market?.id ?? trustedMarketId ?? null,
+            matchedMarket: finalMarket,
+            matchedMarketId: finalMarket?.id ?? trustedMarketId ?? null,
             matchedPerp: res.perpCoin,
             matchedPerpCoin: res.perpCoin ?? tweet.matchedPerpCoin ?? null,
             matchScore: res.score || tweet.matchScore || null,

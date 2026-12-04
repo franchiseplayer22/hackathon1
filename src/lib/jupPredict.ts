@@ -502,11 +502,40 @@ export function simulateBuyLiquidity(book: PredOrderbook, isYes: boolean, amount
   }
 }
 
-/** Market + its event, mapped to the app's MarketRef. */
-export async function fetchMarketRef(marketId: string): Promise<MarketRef> {
-  const market = await fetchMarket(marketId)
-  const event = market.eventId ? await fetchEvent(market.eventId).catch(() => null) : null
-  return toMarketRef(market, event)
+const marketRefCache = new Map<string, { at: number; promise: Promise<MarketRef> }>()
+
+/** Market + its event, mapped to the app's MarketRef (cached & deduplicated for 2 min). */
+export function fetchMarketRef(marketId: string): Promise<MarketRef> {
+  const cached = marketRefCache.get(marketId)
+  if (cached && Date.now() - cached.at < 120_000) return cached.promise
+
+  const load = async (): Promise<MarketRef> => {
+    let market: PredMarket | null = null
+    try {
+      market = await fetchMarket(marketId)
+    } catch {
+      // Gentle single retry in case of keyless 429 burst
+      await new Promise((r) => setTimeout(r, 350))
+      try {
+        market = await fetchMarket(marketId)
+      } catch {
+        // Fallback: id may be an eventId
+        const ev = await fetchEvent(marketId)
+        const ref = eventToMarketRef(ev)
+        if (ref) return ref
+        throw new Error(`Market ${marketId} unavailable`)
+      }
+    }
+    const event = market.eventId ? await fetchEvent(market.eventId).catch(() => null) : null
+    return toMarketRef(market, event)
+  }
+
+  const promise = load().catch((err) => {
+    marketRefCache.delete(marketId)
+    throw err
+  })
+  marketRefCache.set(marketId, { at: Date.now(), promise })
+  return promise
 }
 
 const CATEGORY_LABEL: Record<string, string> = {
