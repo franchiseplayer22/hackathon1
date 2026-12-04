@@ -188,16 +188,22 @@ for (const [cat, handles] of Object.entries(CURATED_ACCOUNTS)) {
   BATCHES_BY_CATEGORY[cat] = batches
 }
 
+const TOPIC_VIDEO_QUERIES: Array<{ category: string; query: string }> = [
+  { category: 'crypto', query: '(bitcoin OR solana OR ethereum OR polymarket) filter:native_video' },
+  { category: 'politics', query: '(trump OR tariff OR iran OR ukraine OR senate) filter:native_video' },
+  { category: 'macro', query: '(fed OR powell OR oil OR recession OR inflation OR cpi) filter:native_video' },
+  { category: 'sports', query: '(nba OR nfl OR ufc OR premier league OR champions league) filter:native_video' },
+  { category: 'tech', query: '(openai OR nvidia OR tesla OR anthropic OR elon musk) filter:native_video' },
+]
+
 function getBatchesForRun(rotation: number): Array<{ category: string; query: string }> {
-  // Always hit priority video clippers across 4 diverse categories per run so it fits comfortably inside Vercel timeout
+  // 3 rotating curated clipper batches + 1 high-yield market-topic video query per run
   const catOrder = ['politics', 'crypto', 'sports', 'culture', 'macro', 'tech', 'polymarket']
   const picks: Array<{ category: string; query: string }> = []
-  // Always include batch 0 (priority clippers) or rotated politics + crypto + sports/culture + macro/tech
   const chosenCats = [
     'politics',
     'crypto',
-    rotation % 2 === 0 ? 'sports' : 'culture',
-    catOrder[4 + (rotation % 3)],
+    catOrder[2 + (rotation % 5)],
   ]
   for (const cat of chosenCats) {
     const batches = BATCHES_BY_CATEGORY[cat]
@@ -208,14 +214,54 @@ function getBatchesForRun(rotation: number): Array<{ category: string; query: st
       query: batches[idx],
     })
   }
+  picks.push(TOPIC_VIDEO_QUERIES[rotation % TOPIC_VIDEO_QUERIES.length])
   return picks
 }
 
-async function fetchLiveJupMarkets(): Promise<LiveJupMarket[]> {
-  const apiKey = (process.env.VITE_JUP_API_KEY || process.env.JUP_API_KEY || '').trim()
-  const headers: Record<string, string> = {}
-  if (apiKey) headers['x-api-key'] = apiKey
+const SPORTS_TEXT_RE = /\b(nba|nfl|mlb|nhl|ufc|mma|f1|formula 1|premier league|champions league|world cup|super bowl|playoffs|espn|lakers|celtics|warriors|knicks|thunder|nuggets|bucks|heat|sixers|chiefs|eagles|bills|ravens|cowboys|49ers|dodgers|yankees|mets|arsenal|liverpool|chelsea|madrid|barcelona|lebron|curry|mahomes|ohtani|jokic|wembanyama|knockout|touchdown|dunk|home run|counter-strike|cs2|valorant|esports)\b/i
 
+function jupHeaders(): Record<string, string> {
+  const apiKey = (process.env.VITE_JUP_API_KEY || process.env.JUP_API_KEY || '').trim()
+  return apiKey ? { 'x-api-key': apiKey } : {}
+}
+
+function parseJupEventsToMarkets(events: any[], seen: Set<string>, capPerEvent = 4): LiveJupMarket[] {
+  const out: LiveJupMarket[] = []
+  for (const ev of events) {
+    const evTitle = String(ev?.metadata?.title ?? '').trim()
+    const cat = String(ev?.category ?? 'crypto').toLowerCase()
+    const markets: any[] = Array.isArray(ev?.markets) ? ev.markets : []
+    let addedFromEvent = 0
+    for (const m of markets) {
+      if (m?.status !== 'open' || !m?.marketId) continue
+      const id = String(m.marketId)
+      if (seen.has(id)) continue
+      const buyYes = Number(m?.pricing?.buyYesPriceUsd ?? 0) / 1_000_000
+      const sellYes = Number(m?.pricing?.sellYesPriceUsd ?? 0) / 1_000_000
+      const prob = buyYes > 0 && sellYes > 0 ? (buyYes + sellYes) / 2 : (buyYes || sellYes || 0.5)
+      const yesPct = Math.round(Math.max(1, Math.min(99, prob * 100)))
+      if (markets.length > 1 && yesPct < 4) continue
+      seen.add(id)
+      const mTitle = String(m.title ?? '').trim()
+      const question =
+        markets.length > 1 && mTitle && mTitle !== evTitle ? `${evTitle} — ${mTitle}` : evTitle || mTitle
+      if (!question) continue
+      out.push({
+        marketId: id,
+        question: question.slice(0, 140),
+        category: cat,
+        yesPct,
+        wordSet: extractMatchWords(`${evTitle} ${mTitle}`),
+      })
+      addedFromEvent++
+      if (addedFromEvent >= capPerEvent) break
+    }
+  }
+  return out
+}
+
+async function fetchLiveJupMarkets(): Promise<LiveJupMarket[]> {
+  const headers = jupHeaders()
   const queries = [
     '/events?includeMarkets=true&filter=trending&start=0&end=45',
     '/events?includeMarkets=true&filter=live&start=0&end=30',
@@ -233,37 +279,57 @@ async function fetchLiveJupMarkets(): Promise<LiveJupMarket[]> {
 
   const seen = new Set<string>()
   const out: LiveJupMarket[] = []
-
   for (const res of settled) {
-    if (res.status !== 'fulfilled' || !res.value?.data) continue
-    for (const ev of res.value.data) {
-      const evTitle = String(ev?.metadata?.title ?? '').trim()
-      const cat = String(ev?.category ?? 'crypto').toLowerCase()
-      const markets: any[] = Array.isArray(ev?.markets) ? ev.markets : []
-      let addedFromEvent = 0
-      for (const m of markets) {
-        if (m?.status !== 'open' || !m?.marketId) continue
-        const id = String(m.marketId)
-        if (seen.has(id)) continue
-        const buyYes = Number(m?.pricing?.buyYesPriceUsd ?? 500_000) / 1_000_000
-        const yesPct = Math.round(Math.max(1, Math.min(99, buyYes * 100)))
-        if (markets.length > 1 && yesPct < 5) continue
-        seen.add(id)
-        const mTitle = String(m.title ?? '').trim()
-        const question =
-          markets.length > 1 && mTitle && mTitle !== evTitle ? `${evTitle} — ${mTitle}` : evTitle || mTitle
-        if (!question) continue
-        out.push({
-          marketId: id,
-          question: question.slice(0, 140),
-          category: cat,
-          yesPct,
-          wordSet: extractMatchWords(`${evTitle} ${mTitle}`),
-        })
-        addedFromEvent++
-        if (out.length >= 450) return out
-        if (addedFromEvent >= 4) break
+    if (res.status !== 'fulfilled' || !Array.isArray(res.value?.data)) continue
+    out.push(...parseJupEventsToMarkets(res.value.data, seen, 4))
+    if (out.length >= 450) break
+  }
+  return out.slice(0, 450)
+}
+
+const liveSearchCache = new Map<string, LiveJupMarket[]>()
+
+function buildJupiterSearchQueries(body: string): string[] {
+  const cleaned = body.replace(/https?:\/\/\S+/gi, ' ').replace(/@[A-Za-z0-9_]+/g, ' ').replace(/[^\w\s$'-]/g, ' ')
+  const tokens = cleaned.split(/\s+/).filter(Boolean)
+  const proper: string[] = []
+  for (const raw of tokens) {
+    const clean = raw.replace(/^\$/, '').replace(/^['-]+|['-]+$/g, '')
+    const low = clean.toLowerCase()
+    if (clean.length < 3 || MATCH_STOPWORDS.has(low) || MATCH_AMBIGUOUS.has(low)) continue
+    if (/^[A-Z]/.test(clean) || raw.startsWith('$') || /^[A-Z0-9]{2,6}$/.test(clean)) {
+      if (!proper.includes(clean)) proper.push(clean)
+    }
+  }
+  const fallbackWords = Array.from(extractMatchWords(body)).filter((w) => !MATCH_AMBIGUOUS.has(w))
+  const queries: string[] = []
+  if (proper.length >= 2) queries.push(proper.slice(0, 2).join(' '))
+  if (proper.length >= 1) queries.push(proper[0])
+  if (queries.length === 0 && fallbackWords.length > 0) queries.push(fallbackWords.slice(0, 2).join(' '))
+  return Array.from(new Set(queries)).slice(0, 2)
+}
+
+async function searchLiveJupForTweet(body: string): Promise<LiveJupMarket[]> {
+  const queries = buildJupiterSearchQueries(body)
+  if (queries.length === 0) return []
+  const headers = jupHeaders()
+  const seen = new Set<string>()
+  const out: LiveJupMarket[] = []
+  for (const q of queries) {
+    const key = q.toLowerCase()
+    let found = liveSearchCache.get(key)
+    if (!found) {
+      try {
+        const res = await fetch(`${JUP_PRED_BASE}/events/search?query=${encodeURIComponent(q)}&limit=10`, { headers })
+        const json = res.ok ? await res.json() : null
+        found = parseJupEventsToMarkets(Array.isArray(json?.data) ? json.data : [], new Set<string>(), 3)
+      } catch {
+        found = []
       }
+      liveSearchCache.set(key, found)
+    }
+    for (const m of found) {
+      if (!seen.has(m.marketId)) { seen.add(m.marketId); out.push(m) }
     }
   }
   return out
@@ -411,28 +477,44 @@ function detectPerpCoin(text: string): 'SOL' | 'ETH' | 'BTC' | null {
   return null
 }
 
-// Nexus 2-stage grounded matcher: Stage 1 per-tweet keyword pre-filter -> Stage 2 per-tweet numbered LLM judge
-function preFilterMarkets(body: string, tweetCat: string, markets: LiveJupMarket[]): LiveJupMarket[] {
+// Nexus 2-stage grounded matcher: Stage 1 static + live Jupiter /events/search -> Stage 2 per-tweet numbered LLM judge
+async function getCandidatesForVideo(body: string, tweetCat: string, markets: LiveJupMarket[]): Promise<LiveJupMarket[]> {
   const words = extractMatchWords(body)
   if (words.size === 0) return []
-  const scored: Array<{ market: LiveJupMarket; score: number }> = []
-  for (const m of markets) {
-    if (SPORTS_CATS.has(m.category) && tweetCat !== 'sports') continue
-    if (tweetCat === 'sports' && !SPORTS_CATS.has(m.category)) continue
-    let total = 0
-    let specific = 0
-    for (const w of words) {
-      if (m.wordSet.has(w)) {
-        total++
-        if (!MATCH_AMBIGUOUS.has(w)) specific++
+  const isSportsTweet = tweetCat === 'sports' || SPORTS_TEXT_RE.test(body)
+
+  const scorePool = (pool: LiveJupMarket[], requireOverlap: boolean) => {
+    const scored: Array<{ market: LiveJupMarket; score: number }> = []
+    for (const m of pool) {
+      if (SPORTS_CATS.has(m.category) && !isSportsTweet) continue
+      if (tweetCat === 'sports' && !SPORTS_CATS.has(m.category) && !SPORTS_TEXT_RE.test(m.question)) continue
+      let total = 0
+      let specific = 0
+      for (const w of words) {
+        if (m.wordSet.has(w)) {
+          total++
+          if (!MATCH_AMBIGUOUS.has(w)) specific++
+        }
       }
+      if (requireOverlap && specific === 0 && total < 3) continue
+      if (!requireOverlap && specific === 0 && total < 1) continue
+      scored.push({ market: m, score: specific * 3 + total })
     }
-    if (specific === 0 && total < 3) continue
-    if (total < 1) continue
-    scored.push({ market: m, score: specific * 3 + total })
+    return scored
   }
-  scored.sort((a, b) => b.score - a.score)
-  return scored.slice(0, 8).map((s) => s.market)
+
+  const merged = new Map<string, { market: LiveJupMarket; score: number }>()
+  for (const s of scorePool(markets, true).sort((a, b) => b.score - a.score).slice(0, 6)) {
+    merged.set(s.market.marketId, s)
+  }
+  if (merged.size < 4) {
+    const searched = await searchLiveJupForTweet(body)
+    for (const s of scorePool(searched, false)) {
+      const prev = merged.get(s.market.marketId)
+      if (!prev || s.score > prev.score) merged.set(s.market.marketId, s)
+    }
+  }
+  return Array.from(merged.values()).sort((a, b) => b.score - a.score).slice(0, 8).map((s) => s.market)
 }
 
 async function matchVideosToJupMarkets(
@@ -440,8 +522,8 @@ async function matchVideosToJupMarkets(
   model: string,
   videos: Array<{ tweet_id: string; body: string; category: string }>,
   markets: LiveJupMarket[],
-): Promise<Map<string, { marketId: string | null; perpCoin: 'SOL' | 'ETH' | 'BTC' | null; reason: string | null }>> {
-  const out = new Map<string, { marketId: string | null; perpCoin: 'SOL' | 'ETH' | 'BTC' | null; reason: string | null }>()
+): Promise<Map<string, { marketId: string | null; question: string | null; perpCoin: 'SOL' | 'ETH' | 'BTC' | null; reason: string | null }>> {
+  const out = new Map<string, { marketId: string | null; question: string | null; perpCoin: 'SOL' | 'ETH' | 'BTC' | null; reason: string | null }>()
   if (videos.length === 0 || markets.length === 0) return out
 
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim()
@@ -450,31 +532,31 @@ async function matchVideosToJupMarkets(
   const chatKey = useOpenAI ? openaiKey : apiKey
   const chatModel = useOpenAI ? (process.env.OPENAI_MODEL || 'gpt-4o-mini').trim() : model
 
-  const CONCURRENCY = 8
+  const CONCURRENCY = 6
   for (let i = 0; i < videos.length; i += CONCURRENCY) {
     const slice = videos.slice(i, i + CONCURRENCY)
     await Promise.all(
       slice.map(async (v) => {
         const perpCoin = detectPerpCoin(v.body)
-        const candidates = preFilterMarkets(v.body, v.category, markets)
+        const candidates = await getCandidatesForVideo(v.body, v.category, markets)
         if (candidates.length === 0) {
-          out.set(v.tweet_id, { marketId: null, perpCoin, reason: null })
+          out.set(v.tweet_id, { marketId: null, question: null, perpCoin, reason: null })
           return
         }
         const list = candidates
           .map((c, idx) => `${idx + 1}. [${c.category}] ${c.question} (${c.yesPct}% Yes)`)
           .join('\n')
         const prompt = [
-          'You are a strict relevance judge matching a video tweet to a prediction market.',
-          `Pick a number (1-${candidates.length}) ONLY if the video tweet is DIRECTLY about that exact event/person/asset/game and would actually affect a trader betting on it.`,
-          'If none are a clear, direct match, return {"choice":0,"reason":null}. NEVER force a match on a shared word.',
+          'You are a sharp, accurate financial prediction market matcher.',
+          `Pick a number (1-${candidates.length}) if the video tweet is genuinely relevant to that market (news, clip, commentary, or data about that same person, policy, asset, team, conflict, or event).`,
+          'Return {"choice":0,"reason":null} if NONE of the candidates actually relate to what the tweet is about (never force unrelated matches on a single coincidental word).',
           '',
           `TWEET: "${v.body.replace(/\s+/g, ' ').slice(0, 320)}"`,
           '',
           'CANDIDATE MARKETS:',
           list,
           '',
-          `Return STRICT JSON only: {"choice": 0-${candidates.length}, "reason": "5-word direct connection or null"}`,
+          `Return STRICT JSON only: {"choice": 0-${candidates.length}, "reason": "5-word connection or null"}`,
         ].join('\n')
 
         try {
@@ -489,7 +571,7 @@ async function matchVideosToJupMarkets(
             }),
           })
           if (!res.ok) {
-            out.set(v.tweet_id, { marketId: null, perpCoin, reason: null })
+            out.set(v.tweet_id, { marketId: null, question: null, perpCoin, reason: null })
             return
           }
           const json: any = await res.json()
@@ -500,12 +582,12 @@ async function matchVideosToJupMarkets(
           if (Number.isInteger(choice) && choice >= 1 && choice <= candidates.length) {
             const chosen = candidates[choice - 1]
             const reason = parsed?.reason ? String(parsed.reason).slice(0, 120) : null
-            out.set(v.tweet_id, { marketId: chosen.marketId, perpCoin, reason })
+            out.set(v.tweet_id, { marketId: chosen.marketId, question: chosen.question, perpCoin, reason })
           } else {
-            out.set(v.tweet_id, { marketId: null, perpCoin, reason: null })
+            out.set(v.tweet_id, { marketId: null, question: null, perpCoin, reason: null })
           }
         } catch {
-          out.set(v.tweet_id, { marketId: null, perpCoin, reason: null })
+          out.set(v.tweet_id, { marketId: null, question: null, perpCoin, reason: null })
         }
       }),
     )
@@ -613,6 +695,16 @@ export default async function handler(req: any, res: any) {
 
     const db = await upsertRows(rows)
 
+    const sampleMatches = rows
+      .filter((r) => Boolean(r.matched_market_id || r.matched_perp_coin))
+      .slice(0, 15)
+      .map((r) => ({
+        handle: `@${r.author_handle}`,
+        tweet: r.body.replace(/\s+/g, ' ').slice(0, 90),
+        market: matches.get(r.tweet_id)?.question ?? null,
+        perp: r.matched_perp_coin,
+      }))
+
     res.status(200).json({
       ok: true,
       mode: 'video-only',
@@ -624,6 +716,7 @@ export default async function handler(req: any, res: any) {
       verifiedVideos: rows.length,
       matchedToJupiter: rows.filter((r) => Boolean(r.matched_market_id || r.matched_perp_coin)).length,
       supabaseStatus: db.status,
+      sampleMatches,
       ranAt: new Date().toISOString(),
     })
   } catch (e: any) {
