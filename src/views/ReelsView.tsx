@@ -1701,7 +1701,7 @@ function MobileReelSlide({
               </button>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: '0 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 6px', display: 'flex', flexDirection: 'column', gap: 10 }}>
               {openSiblings.map((sib) => {
                 const selected = sib.id === activeMarketId
                 const cents = Math.round(sib.prob * 100)
@@ -1715,24 +1715,27 @@ function MobileReelSlide({
                     }}
                     style={{
                       width: '100%',
-                      padding: '12px 14px',
+                      minHeight: 56,
+                      padding: '12px 14px 12px 16px',
                       borderRadius: 14,
-                      background: selected ? 'rgba(0, 200, 5, 0.10)' : 'rgba(255,255,255,0.035)',
-                      border: selected ? '1px solid rgba(0, 200, 5, 0.35)' : '1px solid rgba(255,255,255,0.06)',
+                      background: 'transparent',
+                      border: selected ? `1.5px solid ${YUSO_GREEN}` : '1px solid rgba(255,255,255,0.26)',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 10,
+                      gap: 12,
                       textAlign: 'left',
                       cursor: 'pointer',
                       fontFamily: 'inherit',
+                      transition: 'border-color 0.14s ease',
                     }}
                   >
                     <span
                       style={{
                         flex: 1,
-                        fontSize: 14,
-                        fontWeight: selected ? 700 : 500,
-                        color: '#fff',
+                        fontSize: 16,
+                        fontWeight: 500,
+                        color: '#FFFFFF',
+                        letterSpacing: -0.15,
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
@@ -1742,14 +1745,19 @@ function MobileReelSlide({
                     </span>
                     <span
                       style={{
-                        padding: '5px 11px',
+                        minWidth: 66,
+                        height: 34,
+                        padding: '0 14px',
                         borderRadius: 999,
-                        background: 'rgba(0, 200, 5, 0.14)',
-                        border: '0.5px solid rgba(0, 200, 5, 0.3)',
+                        background: 'transparent',
+                        border: `1.5px solid ${YUSO_GREEN}`,
                         color: YUSO_GREEN,
-                        fontSize: 13.5,
-                        fontWeight: 700,
+                        fontSize: 15,
+                        fontWeight: 600,
                         fontVariantNumeric: 'tabular-nums',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
                         flexShrink: 0,
                       }}
                     >
