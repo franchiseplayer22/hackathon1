@@ -1,4 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  CandlestickSeries,
+  ColorType,
+  CrosshairMode,
+  createChart,
+  type CandlestickData,
+  type IChartApi,
+  type ISeriesApi,
+  type UTCTimestamp,
+} from 'lightweight-charts'
+import { RotateCcw, ChevronUp, ChevronDown } from 'lucide-react'
 import type { JupCoin } from '@/lib/jupPerps'
 
 // Exact Nexus candlestick palette: pure black canvas, white UP candles, electric blue DOWN candles
@@ -14,13 +25,12 @@ const INTERVALS: Array<{ id: CandleInterval; label: string; coinbaseGran: number
   { id: '1m',  label: '1m',  coinbaseGran: 60 },
   { id: '5m',  label: '5m',  coinbaseGran: 300 },
   { id: '15m', label: '15m', coinbaseGran: 900 },
-  { id: '1h',  label: '1H',  coinbaseGran: 3600 },
-  { id: '4h',  label: '4H',  coinbaseGran: 21600 },
-  { id: '1d',  label: '1D',  coinbaseGran: 86400 },
+  { id: '1h',  label: '1h',  coinbaseGran: 3600 },
+  { id: '4h',  label: '4h',  coinbaseGran: 21600 },
+  { id: '1d',  label: '1d',  coinbaseGran: 86400 },
 ]
 
 export interface OhlcCandle {
-  /** Unix timestamp in seconds. */
   t: number
   o: number
   h: number
@@ -33,9 +43,9 @@ const klineCache = new Map<string, { at: number; candles: OhlcCandle[] }>()
 async function fetchCandles(coin: JupCoin, interval: CandleInterval, limit: number, signal?: AbortSignal): Promise<OhlcCandle[]> {
   const key = `${coin}:${interval}:${limit}`
   const cached = klineCache.get(key)
-  if (cached && Date.now() - cached.at < 4_500) return cached.candles
+  if (cached && Date.now() - cached.at < 3_500) return cached.candles
 
-  // 1) Binance global market-data mirror (works worldwide including US IPs, zero key needed)
+  // 1) Binance global market-data mirror (zero API key, works globally incl. US)
   try {
     const url = `https://data-api.binance.vision/api/v3/klines?symbol=${coin}USDT&interval=${interval}&limit=${limit}`
     const res = await fetch(url, { signal })
@@ -51,6 +61,7 @@ async function fetchCandles(coin: JupCoin, interval: CandleInterval, limit: numb
             c: Number(row[4]),
           }))
           .filter((x) => Number.isFinite(x.o) && Number.isFinite(x.c) && x.h >= x.l)
+          .sort((a, b) => a.t - b.t)
         if (candles.length >= 2) {
           klineCache.set(key, { at: Date.now(), candles })
           return candles
@@ -68,10 +79,8 @@ async function fetchCandles(coin: JupCoin, interval: CandleInterval, limit: numb
     if (res.ok) {
       const raw = await res.json() as any[]
       if (Array.isArray(raw) && raw.length >= 2) {
-        // Coinbase returns newest-first: [time, low, high, open, close, volume]
         const candles: OhlcCandle[] = raw
           .slice(0, limit)
-          .reverse()
           .map((row) => ({
             t: Number(row[0]),
             l: Number(row[1]),
@@ -80,6 +89,7 @@ async function fetchCandles(coin: JupCoin, interval: CandleInterval, limit: numb
             c: Number(row[4]),
           }))
           .filter((x) => Number.isFinite(x.o) && Number.isFinite(x.c) && x.h >= x.l)
+          .sort((a, b) => a.t - b.t)
         if (candles.length >= 2) {
           klineCache.set(key, { at: Date.now(), candles })
           return candles
@@ -87,10 +97,20 @@ async function fetchCandles(coin: JupCoin, interval: CandleInterval, limit: numb
       }
     }
   } catch {
-    // Keep previous candles on error
+    // Keep previous candles on transient failure
   }
 
   return cached?.candles ?? []
+}
+
+function toLwCandle(c: OhlcCandle): CandlestickData<UTCTimestamp> {
+  return {
+    time: c.t as UTCTimestamp,
+    open: c.o,
+    high: c.h,
+    low: c.l,
+    close: c.c,
+  }
 }
 
 function fmtPrice(px: number): string {
@@ -98,14 +118,6 @@ function fmtPrice(px: number): string {
   if (px >= 10_000) return px.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
   if (px >= 100) return px.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   return px.toFixed(2)
-}
-
-function fmtCandleTime(tsSec: number, interval: CandleInterval): string {
-  const d = new Date(tsSec * 1000)
-  if (interval === '1d') {
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-  }
-  return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
 interface Props {
@@ -123,115 +135,198 @@ export default function PerpCandleChart({
   defaultInterval = '15m',
   height: heightProp,
 }: Props) {
-  const wrapRef = useRef<HTMLDivElement | null>(null)
-  const [width, setWidth] = useState(360)
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const chartRef = useRef<IChartApi | null>(null)
+  const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
+  const lastCandleRef = useRef<OhlcCandle | null>(null)
+
   const [interval, setIntervalState] = useState<CandleInterval>(defaultInterval)
-  const [candles, setCandles] = useState<OhlcCandle[]>([])
+  const [collapsed, setCollapsed] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null)
+  const [hovered, setHovered] = useState<OhlcCandle | null>(null)
+  const [latest, setLatest] = useState<OhlcCandle | null>(null)
 
-  const height = heightProp ?? (compact ? 168 : 264)
-  const limit = compact ? 48 : 72
+  const chartHeight = heightProp ?? (compact ? 185 : 340)
+  const fetchLimit = compact ? 150 : 300
 
+  // Create interactive TradingView lightweight-charts canvas (pan, pinch/wheel zoom, price-axis shrink/stretch)
   useEffect(() => {
-    const el = wrapRef.current
-    if (!el) return
-    const update = () => {
-      const w = el.getBoundingClientRect().width
-      if (w > 80) setWidth(Math.round(w))
-    }
-    update()
-    const ro = new ResizeObserver(update)
+    const el = containerRef.current
+    if (!el || collapsed) return
+
+    const chart = createChart(el, {
+      width: el.clientWidth || 360,
+      height: chartHeight,
+      layout: {
+        background: { type: ColorType.Solid, color: CANDLE_BG },
+        textColor: '#71717A',
+        fontFamily: GEIST,
+        fontSize: 11,
+        attributionLogo: false,
+      },
+      grid: {
+        vertLines: { color: 'rgba(255, 255, 255, 0.04)' },
+        horzLines: { color: 'rgba(255, 255, 255, 0.04)' },
+      },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: {
+          color: 'rgba(255, 255, 255, 0.25)',
+          width: 1,
+          labelBackgroundColor: '#1E1E24',
+        },
+        horzLine: {
+          color: 'rgba(255, 255, 255, 0.25)',
+          width: 1,
+          labelBackgroundColor: '#1E1E24',
+        },
+      },
+      rightPriceScale: {
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        scaleMargins: { top: 0.12, bottom: 0.12 },
+        autoScale: true,
+      },
+      timeScale: {
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        timeVisible: true,
+        secondsVisible: false,
+        rightOffset: 6,
+        barSpacing: compact ? 6 : 8,
+        minBarSpacing: 2,
+      },
+      handleScroll: {
+        mouseWheel: true,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: true,
+      },
+      handleScale: {
+        axisPressedMouseMove: { time: true, price: true },
+        axisDoubleClickReset: { time: true, price: true },
+        mouseWheel: true,
+        pinch: true,
+      },
+    })
+
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: CANDLE_UP,
+      downColor: CANDLE_DOWN,
+      borderUpColor: CANDLE_UP,
+      borderDownColor: CANDLE_DOWN,
+      wickUpColor: CANDLE_UP,
+      wickDownColor: CANDLE_DOWN,
+      priceLineVisible: true,
+      lastValueVisible: true,
+      priceLineColor: 'rgba(228, 228, 231, 0.35)',
+    })
+
+    chartRef.current = chart
+    seriesRef.current = series
+
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.seriesData) {
+        setHovered(null)
+        return
+      }
+      const d = param.seriesData.get(series) as CandlestickData<UTCTimestamp> | undefined
+      if (d && typeof d.open === 'number') {
+        setHovered({ t: Number(param.time), o: d.open, h: d.high, l: d.low, c: d.close })
+      } else {
+        setHovered(null)
+      }
+    })
+
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth > 0) {
+        chart.applyOptions({ width: el.clientWidth, height: chartHeight })
+      }
+    })
     ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
 
-  useEffect(() => {
-    const ctrl = new AbortController()
-    let first = true
-    const run = () => {
-      if (first) setLoading(true)
-      fetchCandles(coin, interval, limit, ctrl.signal)
-        .then((data) => {
-          if (!ctrl.signal.aborted && data.length > 0) setCandles(data)
-        })
-        .finally(() => {
-          if (!ctrl.signal.aborted && first) {
-            setLoading(false)
-            first = false
-          }
-        })
+    return () => {
+      ro.disconnect()
+      chart.remove()
+      chartRef.current = null
+      seriesRef.current = null
     }
-    run()
-    const id = window.setInterval(run, 5_000)
-    return () => { ctrl.abort(); window.clearInterval(id) }
-  }, [coin, interval, limit])
+  }, [chartHeight, compact, collapsed])
 
-  // Blend latest Jupiter mark price into the active last candle so chart & mark stay in lockstep
-  const displayCandles = useMemo(() => {
-    if (candles.length === 0) return []
-    if (!livePrice || !Number.isFinite(livePrice) || livePrice <= 0) return candles
-    const copy = [...candles]
-    const last = copy[copy.length - 1]
-    copy[copy.length - 1] = {
+  // Load full historical candles on coin/interval change, then live-update last candle every 4s without resetting zoom/pan
+  useEffect(() => {
+    if (collapsed) return
+    const ctrl = new AbortController()
+    let initialized = false
+    setLoading(true)
+
+    const sync = async () => {
+      const data = await fetchCandles(coin, interval, fetchLimit, ctrl.signal)
+      if (ctrl.signal.aborted || data.length === 0) return
+
+      const series = seriesRef.current
+      const chart = chartRef.current
+      if (!series || !chart) return
+
+      const last = data[data.length - 1]
+      lastCandleRef.current = last
+      setLatest(last)
+
+      if (!initialized) {
+        series.setData(data.map(toLwCandle))
+        // Show crisp recent window (~65 candles) while keeping all 300 candles pannable to the left
+        const visibleBars = compact ? 42 : 68
+        if (data.length > visibleBars) {
+          chart.timeScale().setVisibleLogicalRange({
+            from: data.length - visibleBars,
+            to: data.length + 4,
+          })
+        } else {
+          chart.timeScale().fitContent()
+        }
+        initialized = true
+        setLoading(false)
+      } else {
+        // Live incremental update preserves user's pan & zoom!
+        series.update(toLwCandle(last))
+      }
+    }
+
+    sync().finally(() => {
+      if (!ctrl.signal.aborted) setLoading(false)
+    })
+    const id = window.setInterval(sync, 4_000)
+    return () => { ctrl.abort(); window.clearInterval(id) }
+  }, [coin, interval, fetchLimit, compact, collapsed])
+
+  // Blend real-time Jupiter mark price tick into the live candle
+  useEffect(() => {
+    if (!livePrice || !Number.isFinite(livePrice) || livePrice <= 0) return
+    const series = seriesRef.current
+    const last = lastCandleRef.current
+    if (!series || !last) return
+    const next: OhlcCandle = {
       ...last,
       c: livePrice,
       h: Math.max(last.h, livePrice),
       l: Math.min(last.l, livePrice),
     }
-    return copy
-  }, [candles, livePrice])
-
-  const padTop = 12
-  const padBottom = 14
-  const padLeft = 4
-  const priceGutter = compact ? 54 : 62
-  const plotW = Math.max(120, width - padLeft - priceGutter)
-  const plotH = height - padTop - padBottom
-
-  const geom = useMemo(() => {
-    if (displayCandles.length === 0) return null
-    let minP = Infinity
-    let maxP = -Infinity
-    for (const c of displayCandles) {
-      if (c.l < minP) minP = c.l
-      if (c.h > maxP) maxP = c.h
+    lastCandleRef.current = next
+    setLatest(next)
+    try {
+      series.update(toLwCandle(next))
+    } catch {
+      // Ignore if series is mid-reset
     }
-    const rawSpan = Math.max(maxP - minP, maxP * 0.002)
-    const yMin = minP - rawSpan * 0.08
-    const yMax = maxP + rawSpan * 0.08
-    const ySpan = Math.max(1e-6, yMax - yMin)
+  }, [livePrice])
 
-    const yOf = (p: number) => padTop + (1 - (p - yMin) / ySpan) * plotH
-    const stepX = plotW / displayCandles.length
-    const bodyW = Math.max(2, Math.min(9, stepX * 0.66))
-
-    const ticks = [0.15, 0.5, 0.85].map((f) => ({
-      y: padTop + f * plotH,
-      price: yMax - f * ySpan,
-    }))
-
-    return { yMin, yMax, yOf, stepX, bodyW, ticks }
-  }, [displayCandles, plotW, plotH])
-
-  const activeCandle = hoverIdx != null && displayCandles[hoverIdx]
-    ? displayCandles[hoverIdx]
-    : displayCandles[displayCandles.length - 1] ?? null
-
-  const firstCandle = displayCandles[0] ?? null
-  const lastCandle = displayCandles[displayCandles.length - 1] ?? null
-  const changePct = firstCandle && lastCandle && firstCandle.o > 0
-    ? ((lastCandle.c - firstCandle.o) / firstCandle.o) * 100
-    : null
-
-  function handlePointer(clientX: number) {
-    const el = wrapRef.current
-    if (!el || displayCandles.length === 0) return
-    const rect = el.getBoundingClientRect()
-    const relX = clientX - rect.left - padLeft
-    const idx = Math.floor((relX / plotW) * displayCandles.length)
-    setHoverIdx(Math.max(0, Math.min(displayCandles.length - 1, idx)))
+  function handleResetView() {
+    const chart = chartRef.current
+    if (!chart) return
+    chart.priceScale('right').applyOptions({ autoScale: true })
+    chart.timeScale().resetTimeScale()
   }
+
+  const display = hovered ?? latest
+  const candleChgPct = display && display.o > 0 ? ((display.c - display.o) / display.o) * 100 : null
 
   return (
     <div
@@ -242,45 +337,15 @@ export default function PerpCandleChart({
         overflow: 'hidden',
       }}
     >
-      {/* Top OHLC / Interval bar */}
+      {/* Top Toolbar: Candle Tick Intervals + Reset + Collapse */}
       <div
         style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-          padding: compact ? '7px 10px 4px' : '10px 12px 6px',
-          flexWrap: 'wrap',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6,
+          padding: compact ? '7px 10px' : '9px 12px',
+          borderBottom: collapsed ? 'none' : '1px solid rgba(255, 255, 255, 0.06)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, fontFamily: GEIST, minWidth: 0 }}>
-          {hoverIdx != null && activeCandle ? (
-            <>
-              <span style={{ color: '#71717A' }}>{fmtCandleTime(activeCandle.t, interval)}</span>
-              <span style={{ color: '#A1A1AA' }}>O <strong style={{ color: '#fff', fontWeight: 600 }}>{fmtPrice(activeCandle.o)}</strong></span>
-              <span style={{ color: '#A1A1AA' }}>H <strong style={{ color: CANDLE_UP, fontWeight: 600 }}>{fmtPrice(activeCandle.h)}</strong></span>
-              <span style={{ color: '#A1A1AA' }}>L <strong style={{ color: CANDLE_DOWN, fontWeight: 600 }}>{fmtPrice(activeCandle.l)}</strong></span>
-              <span style={{ color: '#A1A1AA' }}>C <strong style={{ color: activeCandle.c >= activeCandle.o ? CANDLE_UP : CANDLE_DOWN, fontWeight: 600 }}>{fmtPrice(activeCandle.c)}</strong></span>
-            </>
-          ) : (
-            <>
-              <span style={{ fontSize: compact ? 13 : 14, fontWeight: 700, color: '#fff' }}>
-                {lastCandle ? `$${fmtPrice(lastCandle.c)}` : '—'}
-              </span>
-              {changePct != null && (
-                <span style={{ fontSize: 11.5, fontWeight: 600, color: changePct >= 0 ? CANDLE_UP : CANDLE_DOWN }}>
-                  {changePct >= 0 ? '+' : ''}{changePct.toFixed(2)}%
-                </span>
-              )}
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 4, fontSize: 10.5, color: '#71717A' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                  <span style={{ width: 6, height: 6, borderRadius: 1.5, background: CANDLE_UP }} />Up
-                </span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                  <span style={{ width: 6, height: 6, borderRadius: 1.5, background: CANDLE_DOWN }} />Down
-                </span>
-              </span>
-            </>
-          )}
-        </div>
-
+        {/* Real Candle Tick Selectors */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           {INTERVALS.map((iv) => {
             const on = iv.id === interval
@@ -288,13 +353,16 @@ export default function PerpCandleChart({
               <button
                 key={iv.id}
                 type="button"
-                onClick={() => setIntervalState(iv.id)}
+                onClick={() => {
+                  if (collapsed) setCollapsed(false)
+                  setIntervalState(iv.id)
+                }}
                 style={{
-                  background: on ? 'rgba(255,255,255,0.12)' : 'none',
+                  background: on ? 'rgba(255, 255, 255, 0.13)' : 'none',
                   border: 'none',
-                  borderRadius: 5,
-                  padding: compact ? '2px 6px' : '3px 7px',
-                  fontSize: 11,
+                  borderRadius: 6,
+                  padding: compact ? '3px 7px' : '4px 8px',
+                  fontSize: 11.5,
                   fontWeight: on ? 700 : 500,
                   color: on ? '#fff' : '#71717A',
                   fontFamily: GEIST,
@@ -306,151 +374,73 @@ export default function PerpCandleChart({
             )
           })}
         </div>
+
+        {/* Right Controls: Auto/Reset Scale + Collapse/Expand */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={handleResetView}
+              title="Reset zoom & price scale"
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 4,
+                height: 24, padding: '0 8px', borderRadius: 6,
+                background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)',
+                color: '#A1A1AA', fontSize: 11, fontWeight: 600, fontFamily: GEIST, cursor: 'pointer',
+              }}
+            >
+              <RotateCcw size={10.5} /> Auto
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setCollapsed((v) => !v)}
+            title={collapsed ? 'Expand chart' : 'Collapse chart'}
+            style={{
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              width: 24, height: 24, borderRadius: 6,
+              background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)',
+              color: '#A1A1AA', cursor: 'pointer',
+            }}
+          >
+            {collapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+          </button>
+        </div>
       </div>
 
-      {/* Pure black candlestick plot */}
-      <div
-        ref={wrapRef}
-        onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture?.(e.pointerId)
-          handlePointer(e.clientX)
-        }}
-        onPointerMove={(e) => {
-          if (e.pointerType === 'mouse' || hoverIdx != null) {
-            handlePointer(e.clientX)
-          }
-        }}
-        onPointerUp={() => setHoverIdx(null)}
-        onPointerCancel={() => setHoverIdx(null)}
-        onPointerLeave={() => setHoverIdx(null)}
-        style={{
-          position: 'relative',
-          width: '100%',
-          height,
-          backgroundColor: CANDLE_BG,
-          touchAction: 'pan-y',
-          userSelect: 'none',
-          cursor: 'crosshair',
-        }}
-      >
-        {loading && displayCandles.length === 0 ? (
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <div className="spin" style={{ width: 20, height: 20, border: '2px solid #222', borderTopColor: CANDLE_UP, borderRadius: '50%' }} />
-          </div>
-        ) : geom && (
-          <svg width={width} height={height} style={{ display: 'block' }}>
-            {/* Subtle horizontal grid + right price labels */}
-            {geom.ticks.map((tk, i) => (
-              <g key={i}>
-                <line
-                  x1={padLeft}
-                  x2={padLeft + plotW}
-                  y1={tk.y}
-                  y2={tk.y}
-                  stroke="rgba(255,255,255,0.05)"
-                  strokeDasharray="2 4"
-                />
-                <text
-                  x={padLeft + plotW + 6}
-                  y={tk.y + 3.5}
-                  fill="#63636B"
-                  fontSize={10.5}
-                  fontFamily={GEIST}
-                >
-                  {fmtPrice(tk.price)}
-                </text>
-              </g>
-            ))}
+      {/* Live OHLC Readout + Interactive Lightweight-Charts Canvas */}
+      {!collapsed && (
+        <div style={{ position: 'relative', width: '100%', height: chartHeight, backgroundColor: CANDLE_BG }}>
+          {display && (
+            <div
+              style={{
+                position: 'absolute', top: 6, left: 10, zIndex: 4, pointerEvents: 'none',
+                display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+                fontSize: 11, fontFamily: GEIST,
+                background: 'rgba(0, 0, 0, 0.55)', padding: '2px 6px', borderRadius: 5,
+              }}
+            >
+              <span style={{ color: '#71717A' }}>O <strong style={{ color: '#E4E4E7', fontWeight: 600 }}>{fmtPrice(display.o)}</strong></span>
+              <span style={{ color: '#71717A' }}>H <strong style={{ color: CANDLE_UP, fontWeight: 600 }}>{fmtPrice(display.h)}</strong></span>
+              <span style={{ color: '#71717A' }}>L <strong style={{ color: CANDLE_DOWN, fontWeight: 600 }}>{fmtPrice(display.l)}</strong></span>
+              <span style={{ color: '#71717A' }}>C <strong style={{ color: display.c >= display.o ? CANDLE_UP : CANDLE_DOWN, fontWeight: 600 }}>{fmtPrice(display.c)}</strong></span>
+              {candleChgPct != null && (
+                <span style={{ fontWeight: 600, color: candleChgPct >= 0 ? CANDLE_UP : CANDLE_DOWN }}>
+                  {candleChgPct >= 0 ? '+' : ''}{candleChgPct.toFixed(2)}%
+                </span>
+              )}
+            </div>
+          )}
 
-            {/* Candles: Nexus exact white UP (#e4e4e7) & blue DOWN (#3b82f6) */}
-            {displayCandles.map((c, idx) => {
-              const isUp = c.c >= c.o
-              const col = isUp ? CANDLE_UP : CANDLE_DOWN
-              const cx = padLeft + (idx + 0.5) * geom.stepX
-              const yHigh = geom.yOf(c.h)
-              const yLow = geom.yOf(c.l)
-              const yOpen = geom.yOf(c.o)
-              const yClose = geom.yOf(c.c)
-              const bodyTop = Math.min(yOpen, yClose)
-              const bodyH = Math.max(1.5, Math.abs(yClose - yOpen))
-              const dimmed = hoverIdx != null && hoverIdx !== idx
-              return (
-                <g key={c.t} opacity={dimmed ? 0.55 : 1}>
-                  <line
-                    x1={cx}
-                    x2={cx}
-                    y1={yHigh}
-                    y2={yLow}
-                    stroke={col}
-                    strokeWidth={1.15}
-                  />
-                  <rect
-                    x={cx - geom.bodyW / 2}
-                    y={bodyTop}
-                    width={geom.bodyW}
-                    height={bodyH}
-                    rx={0.8}
-                    fill={col}
-                    stroke={col}
-                    strokeWidth={0.5}
-                  />
-                </g>
-              )
-            })}
+          {loading && !latest && (
+            <div style={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+              <div className="spin" style={{ width: 20, height: 20, border: '2px solid #222', borderTopColor: CANDLE_UP, borderRadius: '50%' }} />
+            </div>
+          )}
 
-            {/* Live last-price line + tag */}
-            {lastCandle && (() => {
-              const ly = geom.yOf(lastCandle.c)
-              const isUp = lastCandle.c >= lastCandle.o
-              const col = isUp ? CANDLE_UP : CANDLE_DOWN
-              return (
-                <g>
-                  <line
-                    x1={padLeft}
-                    x2={padLeft + plotW}
-                    y1={ly}
-                    y2={ly}
-                    stroke={col}
-                    strokeOpacity={0.35}
-                    strokeDasharray="3 3"
-                  />
-                  <rect
-                    x={padLeft + plotW + 2}
-                    y={ly - 9}
-                    width={priceGutter - 4}
-                    height={18}
-                    rx={4}
-                    fill={col}
-                  />
-                  <text
-                    x={padLeft + plotW + priceGutter / 2}
-                    y={ly + 3.5}
-                    textAnchor="middle"
-                    fill={isUp ? '#000000' : '#FFFFFF'}
-                    fontSize={10.5}
-                    fontWeight={700}
-                    fontFamily={GEIST}
-                  >
-                    {fmtPrice(lastCandle.c)}
-                  </text>
-                </g>
-              )
-            })()}
-
-            {/* Active hover crosshair */}
-            {hoverIdx != null && activeCandle && (() => {
-              const hx = padLeft + (hoverIdx + 0.5) * geom.stepX
-              const hy = geom.yOf(activeCandle.c)
-              return (
-                <g>
-                  <line x1={hx} x2={hx} y1={padTop} y2={height - padBottom} stroke="rgba(255,255,255,0.22)" strokeWidth={1} />
-                  <line x1={padLeft} x2={padLeft + plotW} y1={hy} y2={hy} stroke="rgba(255,255,255,0.18)" strokeDasharray="2 3" strokeWidth={1} />
-                </g>
-              )
-            })()}
-          </svg>
-        )}
-      </div>
+          <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+        </div>
+      )}
     </div>
   )
 }

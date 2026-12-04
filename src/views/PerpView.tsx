@@ -167,7 +167,7 @@ export default function PerpView() {
           </div>
 
           {/* Live Nexus Candlestick Chart (Black bg, White UP, Blue DOWN) */}
-          <PerpCandleChart coin={coin} livePrice={stats?.price} height={272} />
+          <PerpCandleChart coin={coin} livePrice={stats?.price} height={340} />
         </div>
 
         {/* Tabs */}
