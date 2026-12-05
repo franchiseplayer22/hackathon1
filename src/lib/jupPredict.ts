@@ -85,6 +85,7 @@ export interface SportsMarketGroup {
 
 export interface PredEvent {
   eventId: string
+  slug: string
   title: string
   subtitle: string
   category: string
@@ -161,6 +162,7 @@ function parseEvent(r: any): PredEvent {
   const eventId = String(r.eventId)
   return {
     eventId,
+    slug: String(m.slug ?? ''),
     title: String(m.title ?? ''),
     subtitle: String(m.subtitle ?? ''),
     category: String(r.category ?? ''),

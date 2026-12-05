@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { Post } from '@/constants/models'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { COIN_LOGO, fmtPerpPnl, relativeTime } from '@/components/PostCard'
 import { resolveHandle } from '@/lib/handles'
 import { isPerpCoin } from '@/lib/jupPerps'
 import { fetchEvents, fmtCents, predCallStats, yesProbability, type PredEvent } from '@/lib/jupPredict'
+import { isUpDownCoin, type UpDownCoin } from '@/lib/jupUpDown'
+import { selectActiveRound, useUpDownStore } from '@/stores/useUpDownStore'
 import PerpOrderBook from '@/components/PerpOrderBook'
 import PerpTradePanel from '@/components/PerpTradePanel'
+import UpDownOrderBook from '@/components/UpDownOrderBook'
+import UpDownTradePanel from '@/components/UpDownTradePanel'
 
 const GEIST = "'Geist', system-ui, sans-serif"
 
@@ -121,6 +125,7 @@ function RailCard({
 export default function RightRail() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
+  const [searchParams] = useSearchParams()
   const posts = useFeedStore((s) => s.posts)
   const loadFeed = useFeedStore((s) => s.load)
 
@@ -129,13 +134,35 @@ export default function RightRail() {
   const [tradeSide, setTradeSide] = useState<'long' | 'short'>('long')
 
   const perpMatch = pathname.match(/^\/perp\/([A-Za-z0-9]+)/)
-  const activePerpCoin = perpMatch && isPerpCoin(perpMatch[1].toUpperCase()) ? perpMatch[1].toUpperCase() : null
+  const rawTerminalCoin = perpMatch ? perpMatch[1].toUpperCase() : null
+  const isUpDownMode = Boolean(perpMatch) && searchParams.get('mode') === 'updown'
+  const activePerpCoin = !isUpDownMode && rawTerminalCoin && isPerpCoin(rawTerminalCoin) ? rawTerminalCoin : null
+  const activeUpDownCoin: UpDownCoin | null = isUpDownMode
+    ? (rawTerminalCoin && isUpDownCoin(rawTerminalCoin) ? rawTerminalCoin : 'SOL')
+    : null
+  const isTerminalPage = Boolean(perpMatch)
   const isMarketPage = pathname.startsWith('/market/')
+
+  const udRounds = useUpDownStore((s) => s.rounds)
+  const udTimeframe = useUpDownStore((s) => s.timeframe)
+  const udSelectedEventId = useUpDownStore((s) => s.selectedEventId)
+  const udSide = useUpDownStore((s) => s.side)
+  const setUdSide = useUpDownStore((s) => s.setSide)
+  const refreshUdRounds = useUpDownStore((s) => s.refreshRounds)
+
+  useEffect(() => {
+    if (isUpDownMode) refreshUdRounds()
+  }, [isUpDownMode, refreshUdRounds])
+
+  const activeUpDownRound = useMemo(() => {
+    if (!activeUpDownCoin) return null
+    return selectActiveRound(udRounds, activeUpDownCoin, udTimeframe, udSelectedEventId).active
+  }, [udRounds, activeUpDownCoin, udTimeframe, udSelectedEventId])
 
   // Ensure posts are hydrated when landing directly on /market/*
   useEffect(() => {
-    if (!activePerpCoin && posts.length === 0) loadFeed({ sort: 'hot', holdersOnly: false })
-  }, [activePerpCoin, posts.length, loadFeed])
+    if (!isTerminalPage && posts.length === 0) loadFeed({ sort: 'hot', holdersOnly: false })
+  }, [isTerminalPage, posts.length, loadFeed])
 
   // Live Jupiter Prediction markets card — only on /market/* (keeps /feed clean with 2 cards max)
   useEffect(() => {
@@ -167,6 +194,25 @@ export default function RightRail() {
     () => allItems.filter((i) => i.pnl < 0 && i.settled).sort((a, b) => a.pnl - b.pnl).slice(0, 6),
     [allItems],
   )
+
+  // Up/Down Terminal Mode: locked Jupiter CLOB Order Book + Up/Down Trade Ticket
+  if (activeUpDownCoin) {
+    return (
+      <aside className="desk-rail desk-rail-terminal">
+        <UpDownOrderBook
+          round={activeUpDownRound}
+          side={udSide}
+          onSelectSide={setUdSide}
+          levels={18}
+        />
+        <UpDownTradePanel
+          round={activeUpDownRound}
+          side={udSide}
+          onSideChange={setUdSide}
+        />
+      </aside>
+    )
+  }
 
   // Pro Perp Terminal: Axiom-style side-by-side Order Book + Trade Ticket (zero social clutter)
   if (activePerpCoin && isPerpCoin(activePerpCoin)) {

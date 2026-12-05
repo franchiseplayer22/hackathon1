@@ -45,6 +45,8 @@ export const COIN_LOGO: Record<string, string> = {
   BNB:  'https://assets.coingecko.com/coins/images/825/small/bnb-icon2_2x.png',
   NEAR: 'https://assets.coingecko.com/coins/images/10365/small/near.jpg',
   ZEC:  'https://assets.coingecko.com/coins/images/486/small/circle-zcash-color.png',
+  XRP:  'https://assets.coingecko.com/coins/images/44/small/xrp-symbol-white-128.png',
+  DOGE: 'https://assets.coingecko.com/coins/images/5/small/dogecoin.png',
   USDC: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png',
   USDT: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB/logo.png',
 }
