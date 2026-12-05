@@ -417,34 +417,72 @@ function FluidLiveLineCanvas({
         ctx.restore()
       }
 
-      // 4. Smooth Monotone Cubic Spline Curve + Translucent Gradient Fill
+      // 4. Smooth Monotone Cubic Spline Curve + Rich Visible Gradient Fill
+      //    Portions above Price-to-Beat glow emerald green; portions below glow crimson red.
       const isUp = beat != null ? smoothTipPx >= beat : smoothTipPx >= visPts[0].p
       const strokeColor = isUp ? UP_GREEN : DOWN_RED
       const screenPts = visPts.map((pt) => ({ x: xOf(pt.t), y: yOf(pt.p) }))
-
-      // Gradient fill under spline
-      const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH)
-      grad.addColorStop(0, isUp ? 'rgba(34, 197, 94, 0.25)' : 'rgba(239, 68, 68, 0.25)')
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0.0)')
-
-      ctx.beginPath()
-      traceSmoothCurve(ctx, screenPts)
       const tip = screenPts[screenPts.length - 1]
       const first = screenPts[0]
-      ctx.lineTo(tip.x, padT + plotH)
-      ctx.lineTo(first.x, padT + plotH)
-      ctx.closePath()
-      ctx.fillStyle = grad
-      ctx.fill()
 
-      // Crisp spline stroke
-      ctx.beginPath()
-      traceSmoothCurve(ctx, screenPts)
-      ctx.strokeStyle = strokeColor
-      ctx.lineWidth = 2.1
-      ctx.lineJoin = 'round'
-      ctx.lineCap = 'round'
-      ctx.stroke()
+      // Anchor gradient top to the actual highest point of the curve so the fill is ALWAYS vivid
+      let curveTopY = padT + plotH
+      for (const sp of screenPts) {
+        if (sp.y < curveTopY) curveTopY = sp.y
+      }
+      const gradTop = Math.max(padT, curveTopY - 6)
+      const gradBottom = padT + plotH
+
+      const drawStyledSpline = (color: string, topRgba: string, midRgba: string) => {
+        const grad = ctx.createLinearGradient(0, gradTop, 0, gradBottom)
+        grad.addColorStop(0, topRgba)
+        grad.addColorStop(0.55, midRgba)
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0.0)')
+
+        ctx.beginPath()
+        traceSmoothCurve(ctx, screenPts)
+        ctx.lineTo(tip.x, gradBottom)
+        ctx.lineTo(first.x, gradBottom)
+        ctx.closePath()
+        ctx.fillStyle = grad
+        ctx.fill()
+
+        ctx.save()
+        ctx.shadowColor = color
+        ctx.shadowBlur = 8
+        ctx.beginPath()
+        traceSmoothCurve(ctx, screenPts)
+        ctx.strokeStyle = color
+        ctx.lineWidth = 2.2
+        ctx.lineJoin = 'round'
+        ctx.lineCap = 'round'
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      if (beatY != null && beatY > padT && beatY < padT + plotH) {
+        // Above Price-to-Beat: green line + green gradient
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(padL, padT - 4, plotW, Math.max(0, beatY - (padT - 4)))
+        ctx.clip()
+        drawStyledSpline(UP_GREEN, 'rgba(34, 197, 94, 0.44)', 'rgba(34, 197, 94, 0.16)')
+        ctx.restore()
+
+        // Below Price-to-Beat: red line + red gradient
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(padL, beatY, plotW, Math.max(0, padT + plotH + 4 - beatY))
+        ctx.clip()
+        drawStyledSpline(DOWN_RED, 'rgba(239, 68, 68, 0.42)', 'rgba(239, 68, 68, 0.15)')
+        ctx.restore()
+      } else {
+        drawStyledSpline(
+          strokeColor,
+          isUp ? 'rgba(34, 197, 94, 0.44)' : 'rgba(239, 68, 68, 0.42)',
+          isUp ? 'rgba(34, 197, 94, 0.16)' : 'rgba(239, 68, 68, 0.15)',
+        )
+      }
 
       // 5. Pulsing glowing live tip dot (Polymarket/Kalshi signature radar pulse)
       const pulsePhase = (now % 1400) / 1400
@@ -675,8 +713,8 @@ export default function UpDownPriceChart({
 
     if (chartStyle === 'line') {
       const area = chart.addSeries(AreaSeries, {
-        lineColor: UP_GREEN,
-        topColor: 'rgba(34, 197, 94, 0.26)',
+        lineColor: isWinningUp ? UP_GREEN : DOWN_RED,
+        topColor: isWinningUp ? 'rgba(34, 197, 94, 0.42)' : 'rgba(239, 68, 68, 0.40)',
         bottomColor: 'rgba(0, 0, 0, 0.0)',
         lineWidth: 2,
         lineType: LineType.Curved,
@@ -866,7 +904,7 @@ export default function UpDownPriceChart({
     if (isFluid1sLine || !areaRef.current || chartStyle !== 'line') return
     areaRef.current.applyOptions({
       lineColor: isWinningUp ? UP_GREEN : DOWN_RED,
-      topColor: isWinningUp ? 'rgba(34, 197, 94, 0.28)' : 'rgba(239, 68, 68, 0.28)',
+      topColor: isWinningUp ? 'rgba(34, 197, 94, 0.42)' : 'rgba(239, 68, 68, 0.40)',
       bottomColor: 'rgba(0, 0, 0, 0.0)',
     })
   }, [isFluid1sLine, isWinningUp, chartStyle])
