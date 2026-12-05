@@ -5,9 +5,11 @@ import { C } from '@/constants/tokens'
 import PostCard, { COIN_LOGO, fmtPerpPnl } from '@/components/PostCard'
 import PerpCandleChart, { CANDLE_DOWN, CANDLE_UP } from '@/components/PerpCandleChart'
 import { ALL_PERP_COINS, fetchMarketStats, isPerpCoin, PERP_META, type JupMarketStats, type PerpCoin } from '@/lib/jupPerps'
+import { fetchEvents, searchEvents, yesProbability, type PredEvent } from '@/lib/jupPredict'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { usePositionStore } from '@/stores/usePositionStore'
 import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
+import { usePredictSheetStore } from '@/stores/usePredictSheetStore'
 import { useVoteStore } from '@/stores/useVoteStore'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { rankAndFilterPosts } from '@/lib/ranking'
@@ -30,7 +32,8 @@ export default function PerpView() {
   const meta = PERP_META[coin]
 
   const [stats, setStats] = useState<JupMarketStats | null>(null)
-  const [tab, setTab] = useState<'Feed' | 'Positions'>('Feed')
+  const [tab, setTab] = useState<'Feed' | 'Predictions' | 'Positions'>('Feed')
+  const [predEvents, setPredEvents] = useState<PredEvent[]>([])
 
   const posts = useFeedStore((s) => s.posts)
   const loadFeed = useFeedStore((s) => s.load)
@@ -39,6 +42,7 @@ export default function PerpView() {
   const loadVotes = useVoteStore((s) => s.loadVotes)
   const username = useAuthStore((s) => s.username)
   const openTrade = useTradeSheetStore((s) => s.open)
+  const openPredict = usePredictSheetStore((s) => s.open)
   const positions = usePositionStore((s) => s.positions)
 
   const coinPositions = useMemo(
@@ -58,6 +62,23 @@ export default function PerpView() {
     const id = window.setInterval(load, 8_000)
     return () => { ctrl.abort(); window.clearInterval(id) }
   }, [coin])
+
+  // Live Jupiter prediction / up-down markets for this coin (fallback to trending crypto markets)
+  useEffect(() => {
+    const ctrl = new AbortController()
+    searchEvents(meta.name, 8, ctrl.signal)
+      .then(async (found) => {
+        const valid = found.filter((ev) => ev.markets.some((m) => m.status === 'open'))
+        if (valid.length >= 2) {
+          if (!ctrl.signal.aborted) setPredEvents(valid.slice(0, 8))
+          return
+        }
+        const fallback = await fetchEvents({ category: 'crypto', filter: 'trending', end: 8 }, ctrl.signal).catch(() => [])
+        if (!ctrl.signal.aborted) setPredEvents(fallback.filter((ev) => ev.markets.some((m) => m.status === 'open')).slice(0, 8))
+      })
+      .catch(() => {})
+    return () => ctrl.abort()
+  }, [coin, meta.name])
 
   const coinPosts = useMemo(
     () => posts.filter((p) => !p.replyTo && p.jupPosition?.coin?.toUpperCase() === coin),
@@ -182,9 +203,10 @@ export default function PerpView() {
         </div>
 
         {/* Tabs */}
-        <div style={{ display: 'flex', borderBottom: `1px solid ${C.divider}`, paddingLeft: 16, paddingRight: 16, gap: 24, marginTop: 4 }}>
+        <div style={{ display: 'flex', borderBottom: `1px solid ${C.divider}`, paddingLeft: 16, paddingRight: 16, gap: 22, marginTop: 4 }}>
           {([
             { id: 'Feed' as const, label: `${coin} Feed (${ranked.length})` },
+            { id: 'Predictions' as const, label: `Predictions (${predEvents.length})` },
             { id: 'Positions' as const, label: `Positions (${coinPositions.length})` },
           ]).map((t) => {
             const on = tab === t.id
@@ -215,6 +237,67 @@ export default function PerpView() {
           ) : (
             ranked.map((post) => <PostCard key={post.no} post={post} />)
           )
+        ) : tab === 'Predictions' ? (
+          <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {predEvents.length === 0 ? (
+              <div style={{ padding: '32px 0', textAlign: 'center', color: C.secondary, fontSize: 14 }}>
+                Loading live {coin} prediction markets…
+              </div>
+            ) : (
+              predEvents.map((ev) => {
+                const openMkts = ev.markets.filter((m) => m.status === 'open').sort((a, b) => yesProbability(b) - yesProbability(a))
+                const lead = openMkts[0]
+                if (!lead) return null
+                const pct = Math.round(yesProbability(lead) * 100)
+                return (
+                  <div
+                    key={ev.eventId}
+                    onClick={() => navigate(`/market/${lead.marketId}`)}
+                    className="pressable"
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 12,
+                      padding: '11px 12px', borderRadius: 12,
+                      background: '#0D0D10', border: `1px solid ${C.divider}`,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {(ev.imageUrl || lead.imageUrl) && (
+                      <img
+                        src={ev.imageUrl || lead.imageUrl || ''}
+                        alt=""
+                        style={{ width: 38, height: 38, borderRadius: 9, objectFit: 'cover', flexShrink: 0, background: '#16161B' }}
+                      />
+                    )}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: '#fff', lineHeight: '18px' }} className="line-clamp-2">
+                        {ev.title || lead.title}
+                      </div>
+                      {openMkts.length > 1 && (
+                        <div style={{ fontSize: 12, color: C.secondary, marginTop: 2 }}>
+                          Lead: {lead.title} · {openMkts.length} outcomes
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        openPredict({ marketId: lead.marketId, isYes: true })
+                      }}
+                      style={{
+                        flexShrink: 0, minWidth: 58, height: 32, padding: '0 12px', borderRadius: 999,
+                        background: 'transparent', border: '1.5px solid #00C805',
+                        color: '#00C805', fontSize: 13, fontWeight: 700, fontFamily: GEIST,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {pct}%
+                    </button>
+                  </div>
+                )
+              })
+            )}
+          </div>
         ) : (
           <div style={{ padding: 16 }}>
             {coinPositions.length === 0 ? (

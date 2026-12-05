@@ -76,7 +76,7 @@ export default function DesktopShell() {
   const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
   const activeBoard = pathname === '/feed' ? params.get('board') : null
   const isHomeFeed = pathname === '/feed' && !activeBoard
-  const showRail = pathname === '/feed'
+  const showRail = pathname === '/feed' || pathname.startsWith('/perp/') || pathname.startsWith('/market/')
 
   return (
     <div className="desktop-shell">
