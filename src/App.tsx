@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { usePrivy } from '@privy-io/react-auth'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { usePositionStore } from '@/stores/usePositionStore'
@@ -6,6 +6,7 @@ import { usePortfolioStore } from '@/stores/usePortfolioStore'
 import { useEffect } from 'react'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useFeedStore } from '@/stores/useFeedStore'
+import { syncUserWalletAddress } from '@/lib/auth'
 import Shell from '@/components/Shell'
 import HomeView from '@/views/HomeView'
 import SearchView from '@/views/SearchView'
@@ -18,19 +19,34 @@ import PerpView from '@/views/PerpView'
 import PostDetailView from '@/views/PostDetailView'
 import PublicProfileView from '@/views/PublicProfileView'
 import LoginView from '@/views/LoginView'
+import SignupUsernameView from '@/views/SignupUsernameView'
 
 function AuthSync() {
-  const { user, authenticated } = usePrivy()
+  const { user, authenticated, ready } = usePrivy()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const fetchUsername = useAuthStore((s) => s.fetchUsername)
+  const username = useAuthStore((s) => s.username)
+  const fetchingUsername = useAuthStore((s) => s.fetchingUsername)
+  const fetchedForId = useAuthStore((s) => s.fetchedForId)
   const clear = useAuthStore((s) => s.clear)
 
   useEffect(() => {
     if (authenticated && user?.id) {
       fetchUsername(user.id)
-    } else if (!authenticated) {
+    } else if (ready && !authenticated) {
       clear()
     }
-  }, [authenticated, user?.id])
+  }, [ready, authenticated, user?.id])
+
+  // Redirect brand-new signed-in users without a handle to the "pick a handle" onboarding screen
+  useEffect(() => {
+    if (!ready || !authenticated || !user?.id) return
+    if (fetchingUsername || fetchedForId !== user.id) return
+    if (!username && pathname !== '/onboarding') {
+      navigate('/onboarding', { replace: true })
+    }
+  }, [ready, authenticated, user?.id, fetchingUsername, fetchedForId, username, pathname, navigate])
 
   return null
 }
@@ -39,7 +55,7 @@ const POSITION_POLL_MS = 30_000
 
 /** Keeps the viewer's Jupiter Perps & Prediction positions fresh for the $20 gate, tiers, and auto-settling closed posts. */
 function PositionSync() {
-  const { authenticated } = usePrivy()
+  const { authenticated, user } = usePrivy()
   const address = useActiveSolanaWallet()?.address ?? null
   const refresh = usePositionStore((s) => s.refresh)
   const clear = usePositionStore((s) => s.clear)
@@ -51,8 +67,11 @@ function PositionSync() {
   const settlePositionPosts = useFeedStore((s) => s.settlePositionPosts)
 
   useEffect(() => {
-    if (username && address) registerOwnAddress(username, address)
-  }, [username, address])
+    if (username && address) {
+      registerOwnAddress(username, address)
+      if (user?.id) syncUserWalletAddress(user.id, address)
+    }
+  }, [username, address, user?.id])
 
   useEffect(() => {
     if (!authenticated || !address) { clear(); return }
@@ -101,6 +120,7 @@ export default function App() {
       <PositionSync />
       <Routes>
         <Route path="/login" element={<LoginView />} />
+        <Route path="/onboarding" element={<SignupUsernameView />} />
         <Route path="/" element={<Shell />}>
           <Route index element={<Navigate to="/feed" replace />} />
           <Route path="feed" element={<HomeView />} />

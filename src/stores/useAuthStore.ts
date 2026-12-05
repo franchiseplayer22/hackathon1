@@ -22,6 +22,7 @@ interface AuthState {
   username: string | null
   createdAt: string | null
   fetchingUsername: boolean
+  fetchedForId: string | null
   profile: ProfileMeta
 
   fetchUsername: (privyUserId: string) => Promise<void>
@@ -34,12 +35,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   username: null,
   createdAt: null,
   fetchingUsername: false,
+  fetchedForId: null,
   profile: DEFAULT_PROFILE,
 
   fetchUsername: async (privyUserId: string) => {
+    const cleanId = privyUserId.trim()
     set({ fetchingUsername: true })
     try {
-      const cleanId = privyUserId.trim()
       let localProfile: ProfileMeta | null = null
       try {
         const raw = localStorage.getItem(profileStorageKey(cleanId))
@@ -69,10 +71,11 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({
         username: row?.username ?? null,
         createdAt: row?.created_at ?? null,
+        fetchedForId: cleanId,
         profile: mergedProfile,
       })
     } catch {
-      set({ username: null, createdAt: null })
+      set({ username: null, createdAt: null, fetchedForId: cleanId })
     } finally {
       set({ fetchingUsername: false })
     }
@@ -89,5 +92,5 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 
-  clear: () => set({ username: null, createdAt: null, profile: DEFAULT_PROFILE }),
+  clear: () => set({ username: null, createdAt: null, fetchingUsername: false, fetchedForId: null, profile: DEFAULT_PROFILE }),
 }))

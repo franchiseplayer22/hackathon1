@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePrivy } from '@privy-io/react-auth'
 import { ArrowLeft, Mail, KeyRound } from 'lucide-react'
+import { useAuthStore } from '@/stores/useAuthStore'
 
 function GoogleIcon() {
   return (
@@ -51,11 +52,16 @@ function PolymarketIcon() {
 
 export default function LoginView() {
   const navigate = useNavigate()
-  const { login, authenticated, ready } = usePrivy()
+  const { login, authenticated, ready, user } = usePrivy()
+  const username = useAuthStore((s) => s.username)
+  const fetchingUsername = useAuthStore((s) => s.fetchingUsername)
+  const fetchedForId = useAuthStore((s) => s.fetchedForId)
 
   useEffect(() => {
-    if (ready && authenticated) navigate('/feed', { replace: true })
-  }, [ready, authenticated, navigate])
+    if (!ready || !authenticated || !user?.id) return
+    if (fetchingUsername || fetchedForId !== user.id) return
+    navigate(username ? '/feed' : '/onboarding', { replace: true })
+  }, [ready, authenticated, user?.id, fetchingUsername, fetchedForId, username, navigate])
 
   const circleBtnStyle: React.CSSProperties = {
     width: 54,
