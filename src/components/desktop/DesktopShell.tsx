@@ -180,7 +180,7 @@ export default function DesktopShell() {
         </aside>
 
         {/* ── Main + right rail ── */}
-        <main className="desk-main" style={pathname === '/reels' ? { overflow: 'hidden' } : undefined}>
+        <main className="desk-main" style={pathname === '/reels' || isPerpPage ? { overflow: 'hidden' } : undefined}>
           <div
             className={`desk-columns${isPerpPage ? ' desk-columns-terminal' : ''}`}
             style={pathname === '/reels' ? { padding: 0, height: '100%' } : undefined}

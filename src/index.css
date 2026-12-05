@@ -484,14 +484,24 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
 
 .desk-columns-terminal {
   gap: 12px;
-  padding: 0 12px 28px;
+  padding: 0 12px;
   max-width: 1680px;
   margin: 0 auto;
   width: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 
 .desk-feed { width: 100%; max-width: 732px; min-width: 0; }
-.desk-feed-terminal { max-width: none; flex: 1; }
+.desk-feed-terminal {
+  max-width: none;
+  flex: 1;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #2A2A30 transparent;
+}
 
 .desk-rail {
   width: 316px;
@@ -507,12 +517,17 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
 
 .desk-rail-terminal {
   width: 500px;
-  margin-top: 12px;
-  top: 12px;
+  position: static;
+  margin-top: 0;
+  top: auto;
+  align-self: stretch;
+  height: 100%;
+  padding: 12px 0;
+  overflow: hidden;
   display: grid;
   grid-template-columns: 236px 252px;
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
 }
 
 @media (max-width: 1159px) {
@@ -521,6 +536,7 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
     display: flex;
     flex-direction: column-reverse;
     gap: 12px;
+    overflow: hidden;
   }
 }
 

@@ -174,7 +174,7 @@ export default function RightRail() {
       <aside className="desk-rail desk-rail-terminal">
         <PerpOrderBook
           coin={activePerpCoin}
-          levels={13}
+          levels={18}
           onSelectPrice={(_, side) => setTradeSide(side)}
         />
         <PerpTradePanel

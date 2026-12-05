@@ -282,6 +282,7 @@ export default function PerpOrderBook({
         overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
+        height: embedded ? 'auto' : '100%',
         fontFamily: GEIST,
         fontVariantNumeric: 'tabular-nums',
         userSelect: 'none',
@@ -403,8 +404,14 @@ export default function PerpOrderBook({
             <span style={{ textAlign: 'right' }}>Total ({unit === 'USD' ? '$' : coin})</span>
           </div>
 
-          {/* Asks (Top Half, red) */}
-          <div style={{ display: 'flex', flexDirection: 'column', minHeight: levels * 21 }}>
+          {/* Asks (Top Half, red — anchored right above Spread so best ask never clips) */}
+          <div
+            style={
+              embedded
+                ? { display: 'flex', flexDirection: 'column', minHeight: levels * 21 }
+                : { flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }
+            }
+          >
             {asksDesc.length === 0 ? (
               <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11.5, color: '#52525B' }}>
                 Connecting {coin} book…
@@ -479,8 +486,14 @@ export default function PerpOrderBook({
             </span>
           </div>
 
-          {/* Bids (Bottom Half, green) */}
-          <div style={{ display: 'flex', flexDirection: 'column', minHeight: levels * 21, paddingBottom: 6 }}>
+          {/* Bids (Bottom Half, green — anchored right below Spread) */}
+          <div
+            style={
+              embedded
+                ? { display: 'flex', flexDirection: 'column', minHeight: levels * 21, paddingBottom: 6 }
+                : { flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', paddingBottom: 4 }
+            }
+          >
             {bids.map((lvl, idx) => {
               const pct = Math.min(100, (lvl.totalUsd / maxTotal) * 100)
               return (
@@ -544,14 +557,11 @@ export default function PerpOrderBook({
           </div>
 
           <div
-            className="no-scrollbar"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              height: levels * 21 * 2 + 34,
-              overflowY: 'auto',
-              paddingBottom: 6,
-            }}
+            style={
+              embedded
+                ? { display: 'flex', flexDirection: 'column', height: levels * 21 * 2 + 34, overflow: 'hidden', paddingBottom: 6 }
+                : { flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', paddingBottom: 4 }
+            }
           >
             {trades.length === 0 ? (
               <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11.5, color: '#52525B' }}>

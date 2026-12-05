@@ -201,6 +201,9 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
         display: 'flex',
         flexDirection: 'column',
         gap: 12,
+        alignSelf: 'start',
+        maxHeight: '100%',
+        overflow: 'hidden',
         fontFamily: GEIST,
         fontVariantNumeric: 'tabular-nums',
       }}
