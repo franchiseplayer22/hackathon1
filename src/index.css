@@ -2,6 +2,7 @@
 @import '@fontsource/geist/500.css';
 @import '@fontsource/geist/600.css';
 @import '@fontsource/geist/700.css';
+@import '@fontsource/geist/800.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -30,10 +31,17 @@ html, body, #root {
   overscroll-behavior: none;
 }
 
+html, body {
+  font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+}
+
+button, input, textarea, select {
+  font-family: inherit;
+}
+
 body {
   background: var(--screen);
   color: #fff;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow: hidden;

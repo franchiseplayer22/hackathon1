@@ -212,7 +212,7 @@ export default function WalletView({ embedded = false }: { embedded?: boolean })
               onClick={handleCopy}
               style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: 20, padding: '5px 12px', cursor: 'pointer' }}
             >
-              <span style={{ fontSize: 12, color: '#EDEDF0', fontFamily: 'monospace' }}>{shortAddr}</span>
+              <span style={{ fontSize: 12, color: '#EDEDF0', fontFamily: GEIST, fontVariantNumeric: 'tabular-nums' }}>{shortAddr}</span>
               {copied ? <Check size={12} color="#00C805" /> : <Copy size={12} color={C.secondary} />}
             </button>
           )}

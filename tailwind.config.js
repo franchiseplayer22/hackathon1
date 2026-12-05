@@ -15,7 +15,7 @@ export default {
         platText:  '#0A0A0A',
       },
       fontFamily: {
-        sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Segoe UI', 'system-ui', 'sans-serif'],
+        sans: ['Geist', '-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Segoe UI', 'system-ui', 'sans-serif'],
         mono: ['SF Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
     },
