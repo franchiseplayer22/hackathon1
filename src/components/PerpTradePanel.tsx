@@ -343,27 +343,72 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
         </div>
       </div>
 
-      {/* Percentage Slider (0% - 100%) */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          step={1}
-          value={sliderPct}
-          onChange={(e) => {
-            const pct = Number(e.target.value)
-            const val = Math.round((sliderMax * pct) / 100)
-            setAmountStr(String(val))
-            setPhase({ kind: 'idle' })
-          }}
-          className="pred-slider"
-          style={{
-            width: '100%',
-            ['--slider-color' as string]: sideColor,
-            ['--slider-pct' as string]: `${sliderPct}%`,
-          }}
-        />
+      {/* Percentage Slider (0% - 100%) — visible gray track + milestone dots + crisp small thumb */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, padding: '2px 0' }}>
+        <div style={{ position: 'relative', height: 16, display: 'flex', alignItems: 'center' }}>
+          {/* Full gray track line */}
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              height: 2,
+              borderRadius: 999,
+              background: '#383844',
+              pointerEvents: 'none',
+            }}
+          />
+          {/* Filled active segment */}
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              width: `${sliderPct}%`,
+              height: 2,
+              borderRadius: 999,
+              background: sideColor,
+              pointerEvents: 'none',
+            }}
+          />
+          {/* Milestone stop dots along the line */}
+          {PCT_STOPS.map((p) => {
+            const reached = sliderPct >= p
+            return (
+              <span
+                key={p}
+                style={{
+                  position: 'absolute',
+                  left: `${p}%`,
+                  transform: 'translateX(-50%)',
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  background: reached ? sideColor : '#2B2B35',
+                  border: `1.5px solid ${reached ? sideColor : '#4A4A58'}`,
+                  pointerEvents: 'none',
+                  zIndex: 1,
+                }}
+              />
+            )
+          })}
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={sliderPct}
+            onChange={(e) => {
+              const pct = Number(e.target.value)
+              const val = Math.round((sliderMax * pct) / 100)
+              setAmountStr(String(val))
+              setPhase({ kind: 'idle' })
+            }}
+            className="term-slider"
+            style={{
+              ['--term-accent' as string]: sideColor,
+            }}
+          />
+        </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#71717A' }}>
           {PCT_STOPS.map((p) => (
             <button
