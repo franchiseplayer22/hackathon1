@@ -3,6 +3,7 @@ import { UPDOWN_COIN_META, type UpDownCoin, type UpDownTf } from '@/lib/jupUpDow
 
 const HL_WS_URL = 'wss://api.hyperliquid.xyz/ws'
 const POLY_RTDS_URL = 'wss://ws-live-data.polymarket.com'
+const BINANCE_WS_BASE = 'wss://data-stream.binance.vision/ws'
 
 export interface LiveFeedTick {
   price: number
@@ -48,19 +49,28 @@ export function useUpDownLiveFeed(
     setConnected(false)
 
     let hlWs: WebSocket | null = null
+    let bnWs: WebSocket | null = null
     let rtdsWs: WebSocket | null = null
     let rtdsPing: number | null = null
     let hlReconnect: number | null = null
+    let bnReconnect: number | null = null
     let rtdsReconnect: number | null = null
+    let lastBnMs = 0
 
     const emit = (price: number, source: 'chainlink' | 'binance' | 'hyperliquid') => {
       if (!alive || !Number.isFinite(price) || price <= 0) return
       const now = Date.now()
-      // Let Polymarket RTDS resolution oracle lead when fresh within 1.8s
-      if (source === 'hyperliquid' && rtdsActive && now - lastRtdsMs < 1800) return
-      if (source !== 'hyperliquid') {
+      // Prioritize high-frequency Binance spot stream (matches 1s kline seed seamlessly),
+      // falling back to Chainlink RTDS / Hyperliquid allMids without starving live ticks.
+      if (source === 'binance') {
+        lastBnMs = now
+      } else if (source === 'hyperliquid') {
+        if (now - lastBnMs < 1500) return
+        if (rtdsActive && now - lastRtdsMs < 500) return
+      } else if (source === 'chainlink') {
         rtdsActive = true
         lastRtdsMs = now
+        if (now - lastBnMs < 600) return
       }
       pendingPx = price
       pendingSrc = source
@@ -71,7 +81,41 @@ export function useUpDownLiveFeed(
       if (!alive || pendingPx == null) return
       setLivePrice(pendingPx)
       setFeedSource(pendingSrc)
-    }, 200)
+    }, 180)
+
+    // High-frequency Binance spot trade stream (~5–15 ticks/sec, matches 1s kline seed with zero jump)
+    const connectBinance = () => {
+      if (!alive || !meta.binanceSymbol) return
+      try {
+        bnWs = new WebSocket(`${BINANCE_WS_BASE}/${meta.binanceSymbol.toLowerCase()}@aggTrade`)
+        let lastEmit = 0
+        bnWs.onopen = () => {
+          if (alive) setConnected(true)
+        }
+        bnWs.onmessage = (evt) => {
+          const now = Date.now()
+          if (now - lastEmit < 120) return
+          try {
+            const msg = JSON.parse(String(evt.data)) as { p?: string }
+            const p = parseFloat(String(msg?.p ?? ''))
+            if (Number.isFinite(p) && p > 0) {
+              lastEmit = now
+              emit(p, 'binance')
+            }
+          } catch {
+            // ignore
+          }
+        }
+        bnWs.onclose = () => {
+          if (alive) bnReconnect = window.setTimeout(connectBinance, 2000)
+        }
+        bnWs.onerror = () => {
+          try { bnWs?.close() } catch { /* ignore */ }
+        }
+      } catch {
+        if (alive) bnReconnect = window.setTimeout(connectBinance, 3000)
+      }
+    }
 
     const connectHL = () => {
       if (!alive) return
@@ -156,15 +200,18 @@ export function useUpDownLiveFeed(
       }
     }
 
+    connectBinance()
     connectHL()
     connectRTDS()
 
     return () => {
       alive = false
       window.clearInterval(flushId)
+      if (bnReconnect != null) window.clearTimeout(bnReconnect)
       if (hlReconnect != null) window.clearTimeout(hlReconnect)
       if (rtdsReconnect != null) window.clearTimeout(rtdsReconnect)
       if (rtdsPing != null) window.clearInterval(rtdsPing)
+      if (bnWs) { bnWs.onclose = null; bnWs.onerror = null; try { bnWs.close() } catch { /* ignore */ } }
       if (hlWs) { hlWs.onclose = null; hlWs.onerror = null; try { hlWs.close() } catch { /* ignore */ } }
       if (rtdsWs) { rtdsWs.onclose = null; rtdsWs.onerror = null; try { rtdsWs.close() } catch { /* ignore */ } }
     }

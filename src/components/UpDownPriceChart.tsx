@@ -37,12 +37,12 @@ const UP_GREEN = '#22C55E'
 const DOWN_RED = '#EF4444'
 const BEAT_AMBER = '#F59E0B'
 
-/** Slight playhead delay (ms) so ticks buffer ahead and both X and Y glide in one continuous fluid 60/120fps motion. */
-const FLUID_DELAY_MS = 1100
-/** Visible history span in fluid 1s mode (ms). */
-const FLUID_WINDOW_MS = 75_000
+/** Slight playhead delay (ms) so live ticks buffer ahead for continuous 60/120fps fluid motion. */
+const FLUID_DELAY_MS = 650
+/** Visible history span in fluid 1s mode (ms) — compact 3-min window so ripples stay tight & energetic. */
+const FLUID_WINDOW_MS = 180_000
 /** Right breathing room ahead of the live dot (ms). */
-const FLUID_RIGHT_PAD_MS = 9_000
+const FLUID_RIGHT_PAD_MS = 12_000
 
 export type UpDownChartStyle = 'line' | 'candles'
 
@@ -270,8 +270,8 @@ function FluidLiveLineCanvas({
         }
       }
 
-      // Prune old ticks far outside the visible window (> 3.5 min old)
-      const pruneBefore = now - 210_000
+      // Prune old ticks far outside the visible window (> 4.5 min old)
+      const pruneBefore = now - 270_000
       while (ticks.length > 4 && ticks[1].t < pruneBefore) {
         ticks.shift()
       }
@@ -302,20 +302,19 @@ function FluidLiveLineCanvas({
       const winEnd = playheadMs + FLUID_RIGHT_PAD_MS
       const winSpan = winEnd - winStart
 
-      // Sample smoothly interpolated leading price at playheadMs + subtle exponential easing
+      // Sample smoothly interpolated leading price at playheadMs + tight exponential glide
       const rawTipPx = sampleSmoothPrice(ticks, playheadMs) ?? ticks[ticks.length - 1].p
       if (smoothTipPx == null) smoothTipPx = rawTipPx
-      else smoothTipPx += (rawTipPx - smoothTipPx) * 0.22
+      else smoothTipPx += (rawTipPx - smoothTipPx) * 0.28
 
-      // Build visible polyline up to playheadMs (every ~550ms sample for clean spline without noise)
+      // Build dense, tight polyline up to playheadMs (~280ms resolution so live ripples match seeded 1s detail)
       const visPts: Array<{ t: number; p: number }> = []
       const firstIdx = Math.max(0, ticks.findIndex((pt) => pt.t >= winStart) - 1)
       let lastPushedT = -Infinity
       for (let i = firstIdx; i < ticks.length; i++) {
         const pt = ticks[i]
-        if (pt.t > playheadMs - 120) break
-        // Keep ~1 point per 650ms so monotone spline is ultra-smooth, not jittery
-        if (pt.t - lastPushedT >= 650 || i === firstIdx) {
+        if (pt.t > playheadMs - 80) break
+        if (pt.t - lastPushedT >= 280 || i === firstIdx) {
           visPts.push(pt)
           lastPushedT = pt.t
         }
@@ -378,8 +377,8 @@ function FluidLiveLineCanvas({
         ctx.fillText(fmtAxisPx(val, decimals), padL + plotW + 6, y)
       }
 
-      // 2. Smoothly sliding vertical time grid + HH:MM:SS labels (every 15s)
-      const stepMs = 15_000
+      // 2. Smoothly sliding vertical time grid + HH:MM:SS labels (every 30s)
+      const stepMs = 30_000
       const firstGridT = Math.ceil(winStart / stepMs) * stepMs
       ctx.textAlign = 'center'
       ctx.textBaseline = 'top'
