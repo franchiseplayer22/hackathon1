@@ -431,9 +431,9 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
 }
 
 .desk-columns-terminal {
-  gap: 16px;
-  padding: 0 16px 32px;
-  max-width: 1560px;
+  gap: 12px;
+  padding: 0 12px 28px;
+  max-width: 1680px;
   margin: 0 auto;
   width: 100%;
 }
@@ -454,9 +454,22 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
 }
 
 .desk-rail-terminal {
-  width: 300px;
+  width: 500px;
   margin-top: 12px;
   top: 12px;
+  display: grid;
+  grid-template-columns: 236px 252px;
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 1159px) {
+  .desk-rail-terminal {
+    width: 272px;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 12px;
+  }
 }
 
 /* Forced compact icon rail on pro terminal pages (/perp/*) so chart + orderbook get full width */
@@ -540,8 +553,12 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
   .desk-perps-card .side-row:hover { background: #181818; }
   .desk-perps-card .side-row-name,
   .desk-perps-card .side-num { display: none; }
-  .desk-columns { gap: 20px; padding: 0 20px 40px; }
-  .desk-rail { width: 296px; }
+  .desk-columns:not(.desk-columns-terminal) { gap: 20px; padding: 0 20px 40px; }
+  .desk-rail:not(.desk-rail-terminal) { width: 296px; }
+}
+
+@media (min-width: 980px) {
+  .perp-mobile-cta { display: none !important; }
 }
 
 @media (max-width: 1024px) {

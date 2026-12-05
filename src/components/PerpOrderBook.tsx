@@ -390,16 +390,17 @@ export default function PerpOrderBook({
             style={{
               display: 'grid',
               gridTemplateColumns: '1fr 1fr 1fr',
-              padding: '7px 12px 5px',
-              fontSize: 10.5,
+              padding: '7px 9px 5px',
+              fontSize: 10,
               fontWeight: 500,
               color: '#63636E',
               letterSpacing: 0.1,
+              whiteSpace: 'nowrap',
             }}
           >
             <span>Price</span>
-            <span style={{ textAlign: 'right' }}>Amount ({unit === 'USD' ? 'USD' : coin})</span>
-            <span style={{ textAlign: 'right' }}>Total ({unit === 'USD' ? 'USD' : coin})</span>
+            <span style={{ textAlign: 'right' }}>Size ({unit === 'USD' ? '$' : coin})</span>
+            <span style={{ textAlign: 'right' }}>Total ({unit === 'USD' ? '$' : coin})</span>
           </div>
 
           {/* Asks (Top Half, red) */}
@@ -421,8 +422,8 @@ export default function PerpOrderBook({
                       gridTemplateColumns: '1fr 1fr 1fr',
                       alignItems: 'center',
                       height: 21,
-                      padding: '0 12px',
-                      fontSize: 11.5,
+                      padding: '0 9px',
+                      fontSize: 11,
                       lineHeight: '21px',
                       cursor: onSelectPrice ? 'pointer' : 'default',
                     }}

@@ -6,8 +6,8 @@ import { COIN_LOGO, fmtPerpPnl, relativeTime } from '@/components/PostCard'
 import { resolveHandle } from '@/lib/handles'
 import { isPerpCoin } from '@/lib/jupPerps'
 import { fetchEvents, fmtCents, predCallStats, yesProbability, type PredEvent } from '@/lib/jupPredict'
-import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
 import PerpOrderBook from '@/components/PerpOrderBook'
+import PerpTradePanel from '@/components/PerpTradePanel'
 
 const GEIST = "'Geist', system-ui, sans-serif"
 
@@ -123,10 +123,10 @@ export default function RightRail() {
   const { pathname } = useLocation()
   const posts = useFeedStore((s) => s.posts)
   const loadFeed = useFeedStore((s) => s.load)
-  const openTrade = useTradeSheetStore((s) => s.open)
 
   const [windowMode, setWindowMode] = useState<'24h' | '7d'>('24h')
   const [predRows, setPredRows] = useState<PredRailRow[]>([])
+  const [tradeSide, setTradeSide] = useState<'long' | 'short'>('long')
 
   const perpMatch = pathname.match(/^\/perp\/([A-Za-z0-9]+)/)
   const activePerpCoin = perpMatch && isPerpCoin(perpMatch[1].toUpperCase()) ? perpMatch[1].toUpperCase() : null
@@ -168,14 +168,19 @@ export default function RightRail() {
     [allItems],
   )
 
-  // Pro Perp Terminal: strictly 1 clean element in the rail — Live Hyperliquid Order Book / Trades
+  // Pro Perp Terminal: Axiom-style side-by-side Order Book + Trade Ticket (zero social clutter)
   if (activePerpCoin && isPerpCoin(activePerpCoin)) {
     return (
       <aside className="desk-rail desk-rail-terminal">
         <PerpOrderBook
           coin={activePerpCoin}
-          levels={14}
-          onSelectPrice={(_, side) => openTrade({ coin: activePerpCoin, side, leverage: 5 })}
+          levels={13}
+          onSelectPrice={(_, side) => setTradeSide(side)}
+        />
+        <PerpTradePanel
+          coin={activePerpCoin}
+          side={tradeSide}
+          onSideChange={setTradeSide}
         />
       </aside>
     )

@@ -219,7 +219,7 @@ export default function PerpView() {
       </div>
 
       {/* Content */}
-      <div style={{ flex: 1, paddingBottom: 92 }}>
+      <div style={{ flex: 1, paddingBottom: isDesktop ? 28 : 92 }}>
         <div style={{ padding: '14px 16px 12px' }}>
           {/* Coin Hero + Terminal Stats Strip */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14, marginBottom: 14 }}>
@@ -433,8 +433,9 @@ export default function PerpView() {
         )}
       </div>
 
-      {/* Sticky Bottom Long / Short Pill CTAs */}
+      {/* Mobile/narrow-tablet Sticky Bottom Long / Short Pill CTAs (hidden >= 980px where side Trade Panel is docked) */}
       <div
+        className="perp-mobile-cta"
         style={{
           position: 'sticky', bottom: 0, zIndex: 15,
           padding: '10px 16px calc(14px + var(--safe-bottom))',
