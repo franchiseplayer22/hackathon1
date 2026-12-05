@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Home, Search, Bell, User, Clapperboard, Plus, ChevronUp, ChevronDown, MessageCircle,
+  Home, Search, Bell, User, Clapperboard, Plus, ChevronUp, ChevronDown,
 } from 'lucide-react'
 import { CURATED_BOARDS } from '@/constants/boards'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -106,7 +106,6 @@ export default function DesktopShell() {
         </form>
 
         <div style={{ justifySelf: 'end', display: 'flex', alignItems: 'center', gap: 4 }}>
-          <button className="desk-icon-btn" title="Chat"><MessageCircle size={21} /></button>
           <button className="desk-create" onClick={() => showComposer(activeBoard ?? 'crypto')} title="Create post">
             <Plus size={20} /> <span className="desk-create-label">Create</span>
           </button>

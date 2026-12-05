@@ -35,17 +35,19 @@ function AppleIcon() {
   )
 }
 
-function PolymarketIcon() {
+function SolanaIcon() {
   return (
-    <svg width={21} height={21} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg width={20} height={20} viewBox="0 0 397.7 311.7" aria-hidden="true">
+      <defs>
+        <linearGradient id="sol-login-grad" x1="360.88" y1="351.46" x2="141.21" y2="-69.29" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#00FFA3" />
+          <stop offset="1" stopColor="#DC1FFF" />
+        </linearGradient>
+      </defs>
       <path
-        d="M5 4.2L19 8.6V15.4L5 19.8V4.2Z"
-        stroke="#2E5CFF"
-        strokeWidth={2.1}
-        strokeLinejoin="round"
+        fill="url(#sol-login-grad)"
+        d="M64.6 237.9c2.4-2.4 5.7-3.8 9.2-3.8h317.4c5.8 0 8.7 7 4.6 11.1l-62.7 62.7c-2.4 2.4-5.7 3.8-9.2 3.8H6.5c-5.8 0-8.7-7-4.6-11.1l62.7-62.7zM64.6 3.8C67.1 1.4 70.4 0 73.8 0h317.4c5.8 0 8.7 7 4.6 11.1l-62.7 62.7c-2.4 2.4-5.7 3.8-9.2 3.8H6.5c-5.8 0-8.7-7-4.6-11.1L64.6 3.8zM333.1 120.1c-2.4-2.4-5.7-3.8-9.2-3.8H6.5c-5.8 0-8.7 7-4.6 11.1l62.7 62.7c2.4 2.4 5.7 3.8 9.2 3.8h317.4c5.8 0 8.7-7 4.6-11.1l-62.7-62.7z"
       />
-      <path d="M5 12L19 8.6" stroke="#2E5CFF" strokeWidth={1.8} strokeLinecap="round" />
-      <path d="M5 12L19 15.4" stroke="#2E5CFF" strokeWidth={1.8} strokeLinecap="round" />
     </svg>
   )
 }
@@ -159,7 +161,7 @@ export default function LoginView() {
 
         {/* Bottom auth controls */}
         <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-          {/* 4 circular auth providers: Google, Apple, Email, Polymarket */}
+          {/* 4 circular auth providers: Google, Apple, Email, Solana Wallet */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
             <button
               type="button"
@@ -193,13 +195,13 @@ export default function LoginView() {
             </button>
             <button
               type="button"
-              aria-label="Continue with Polymarket"
-              title="Continue with Polymarket"
+              aria-label="Continue with Solana Wallet"
+              title="Continue with Solana Wallet"
               className="pressable"
               onClick={() => login({ loginMethods: ['wallet'] })}
               style={circleBtnStyle}
             >
-              <PolymarketIcon />
+              <SolanaIcon />
             </button>
           </div>
 

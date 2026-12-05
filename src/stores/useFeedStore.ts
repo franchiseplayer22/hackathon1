@@ -76,77 +76,87 @@ function predMock(
 }
 
 const PM_IMG = 'https://polymarket-upload.s3.us-east-2.amazonaws.com'
+// Every seeded prediction post maps to a REAL live Jupiter Prediction marketId (POLY-...) executable on Solana.
 const SEEDED_PRED_POSTS: RawPost[] = [
   predMock(
     { no: 9101, threadSlug: 'politics', posterId: 'owen', createdAt: daysAgo(6), replyCount: 67, repostCount: 9, upvotes: 0,
       body: 'you can always tell the difference between someone who trades and someone who just opines. one of them is accounting for tail risk.' },
-    { id: 'gop-senate-majority-2028', slug: 'gop-senate-majority-2028', question: 'Will Republicans maintain Senate majority through 2028?',
-      outcomes: ['Yes', 'No'], isMulti: false, category: 'Politics', resolvedOutcome: 'Yes', leadingProbability: 1,
-      imageUrl: `${PM_IMG}/which-party-wins-the-senate-in-the-2026-midterms-OXeDuHUkn3kf.png` },
+    { id: 'POLY-561974', slug: 'POLY-561974', eventId: 'POLY-31875', source: 'jup',
+      question: 'Republican Presidential Nominee 2028 — J.D. Vance',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Politics', leadingProbability: 0.32,
+      imageUrl: `${PM_IMG}/republicans+2028.png` },
     { isYes: true, avgPx: 0.22, costUsd: 4_200 },
   ),
   predMock(
     { no: 9102, threadSlug: 'macro', posterId: 'marcus', createdAt: daysAgo(6), replyCount: 23, repostCount: 3, upvotes: 4,
-      body: 'nvidia transition is basically done at this point' },
-    { id: 'nvda-largest-company-2026', slug: 'nvda-largest-company-2026', question: 'Will NVIDIA be the largest company at the end of 2026?',
-      outcomes: ['Yes', 'No'], isMulti: false, category: 'Tech', leadingProbability: 0.12, endDate: '2026-12-31T23:59:00Z',
+      body: 'apple is not giving up the crown before year end. easiest macro fade on the board' },
+    { id: 'POLY-676741', slug: 'POLY-676741', eventId: 'POLY-79041', source: 'jup',
+      question: 'Largest Company end of December 2026? — Apple',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Tech', leadingProbability: 0.97, endDate: '2026-12-31T23:59:00Z',
       imageUrl: `${PM_IMG}/will-jensen-huang-be-richest-person-on-december-31-iU8eWlv0KU_b.jpg` },
-    { isYes: true, avgPx: 0.14, costUsd: 4_500 },
+    { isYes: true, avgPx: 0.54, costUsd: 4_500 },
   ),
   predMock(
     { no: 9103, threadSlug: 'sports', posterId: 'ryan', createdAt: daysAgo(1), replyCount: 9, repostCount: 1, upvotes: 18,
-      body: '>market still sleeping on the real repricing\n>loaded size at 38¢ before the crowd woke up\nStill open and letting the whole clip ride through resolution.' },
-    { id: 'cs-liquid-mibr-pgl-singapore', slug: 'cs-liquid-mibr-pgl-singapore', question: 'Counter-Strike: Liquid vs MIBR (BO3) - PGL Major Singapore Stage 2',
-      outcomes: ['Liquid', 'MIBR'], isMulti: false, category: 'Sports', resolvedOutcome: 'MIBR', leadingProbability: 0,
-      imageUrl: `${PM_IMG}/counter-strike-image-16c415c538.png` },
-    { isYes: false, avgPx: 0.38, costUsd: 515 },
+      body: '>market still sleeping on the real repricing\n>loaded size at 14¢ before the crowd woke up\nStill open and letting the whole clip ride through knockout stages.' },
+    { id: 'POLY-2772176', slug: 'POLY-2772176', eventId: 'POLY-659671', source: 'jup',
+      question: 'UEFA Champions League: 2027 Champion — Barcelona',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Sports', leadingProbability: 0.20,
+      imageUrl: 'https://a.espncdn.com/i/teamlogos/soccer/500/83.png' },
+    { isYes: true, avgPx: 0.14, costUsd: 515 },
   ),
   predMock(
     { no: 9104, threadSlug: 'crypto', posterId: 'theo', createdAt: daysAgo(6), replyCount: 88, repostCount: 31, upvotes: 12,
-      body: 'added more here. this is the last time you see sub 100k. macro tailwinds are aligned' },
-    { id: 'btc-100k-eoy-2026', slug: 'btc-100k-eoy-2026', question: 'Will Bitcoin reach $100K by December 31?',
-      outcomes: ['Yes', 'No'], isMulti: false, category: 'Crypto', leadingProbability: 0.41, endDate: '2026-12-31T23:59:00Z',
+      body: 'added more here. macro tailwinds are aligned and the orderbook depth is finally waking up' },
+    { id: 'POLY-1339768', slug: 'POLY-1339768', eventId: 'POLY-89502', source: 'jup',
+      question: 'What price will Bitcoin hit in 2026? — ↓ 40,000',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Crypto', leadingProbability: 0.62, endDate: '2026-12-31T23:59:00Z',
       imageUrl: `${PM_IMG}/BTC+fullsize.png` },
     { isYes: true, avgPx: 0.52, costUsd: 3_800 },
   ),
   predMock(
     { no: 9105, threadSlug: 'sports', posterId: 'marcus', createdAt: daysAgo(7), replyCount: 61, repostCount: 14, upvotes: 0,
-      body: '>put 4k on the chiefs to cover\n>they win by 1\nnfl is rigged' },
-    { id: 'chiefs-cover-week-12', slug: 'chiefs-cover-week-12', question: 'Will the Chiefs cover the spread in Week 12?',
-      outcomes: ['Yes', 'No'], isMulti: false, category: 'Sports', resolvedOutcome: 'No', leadingProbability: 0,
-      imageUrl: 'https://a.espncdn.com/i/teamlogos/nfl/500/kc.png' },
-    { isYes: true, avgPx: 0.68, costUsd: 4_100 },
+      body: '>put 4k on crystal palace staying up\n>defense folded in 20 minutes\nprem is rigged' },
+    { id: 'POLY-3848373', slug: 'POLY-3848373', eventId: 'POLY-904907', source: 'jup',
+      question: 'Premier League: Teams relegated (2026-27) — Crystal Palace',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Sports', leadingProbability: 0.61,
+      imageUrl: 'https://a.espncdn.com/i/teamlogos/soccer/500/384.png' },
+    { isYes: false, avgPx: 0.68, costUsd: 4_100 },
   ),
   predMock(
     { no: 9106, threadSlug: 'crypto', posterId: 'trey', createdAt: daysAgo(6), replyCount: 14, repostCount: 2, upvotes: 6,
-      body: 'eth is not touching 4000 this month. faded the pump and took the no' },
-    { id: 'eth-3500-november-2026', slug: 'eth-3500-november-2026', question: 'Will Ethereum reach $3,500 in November 2026?',
-      outcomes: ['Yes', 'No'], isMulti: false, category: 'Crypto', resolvedOutcome: 'No', leadingProbability: 0,
+      body: 'eth orderbook looking heavy here. faded the bounce and took the yes on downside' },
+    { id: 'POLY-2467362', slug: 'POLY-2467362', eventId: 'POLY-89519', source: 'jup',
+      question: 'What price will Ethereum hit in 2026? — ↓ 1,250',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Crypto', leadingProbability: 0.65,
       imageUrl: `${PM_IMG}/ETH+fullsize.jpg` },
-    { isYes: false, avgPx: 0.64, costUsd: 4_000 },
+    { isYes: true, avgPx: 0.44, costUsd: 4_000 },
   ),
   predMock(
-    { no: 9107, threadSlug: 'crypto', posterId: 'kyle_m', createdAt: daysAgo(6), replyCount: 29, repostCount: 4, upvotes: 0,
-      body: 'solana was supposed to flip eth this cycle. still think it happens. just not yet.' },
-    { id: 'sol-flip-eth-2026', slug: 'sol-flip-eth-2026', question: 'Will Solana flip Ethereum by market cap in 2026?',
-      outcomes: ['Yes', 'No'], isMulti: false, category: 'Crypto', leadingProbability: 0.35, endDate: '2026-12-31T23:59:00Z',
+    { no: 9107, threadSlug: 'macro', posterId: 'kyle_m', createdAt: daysAgo(6), replyCount: 29, repostCount: 4, upvotes: 0,
+      body: 'fed is boxed in on inflation. pricing jan hike way too cheap right now.' },
+    { id: 'POLY-3215013', slug: 'POLY-3215013', eventId: 'POLY-770451', source: 'jup',
+      question: 'Fed Decision in January? — 25 bps increase',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Macro', leadingProbability: 0.54,
       imageUrl: `${PM_IMG}/SOL-logo.png` },
-    { isYes: true, avgPx: 0.72, costUsd: 1_600 },
+    { isYes: true, avgPx: 0.48, costUsd: 1_600 },
   ),
   predMock(
     { no: 9108, threadSlug: 'politics', posterId: 'zack', createdAt: daysAgo(7), replyCount: 18, repostCount: 2, upvotes: 3,
-      body: 'netanyahu is not going anywhere' },
-    { id: 'netanyahu-out-may-31', slug: 'netanyahu-out-may-31', question: 'Netanyahu out by May 31?',
-      outcomes: ['Yes', 'No'], isMulti: false, category: 'Politics', leadingProbability: 0.18, endDate: '2027-05-31T23:59:00Z',
-      imageUrl: `${PM_IMG}/netanyahu-out-in-2025-Vc7bE4GtiJzM.jpg` },
-    { isYes: false, avgPx: 0.62, costUsd: 1_100 },
+      body: 'ossoff is the cleanest asymmetric bet on the 2028 board right now' },
+    { id: 'POLY-559661', slug: 'POLY-559661', eventId: 'POLY-30829', source: 'jup',
+      question: 'Democratic Presidential Nominee 2028 — Jon Ossoff',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Politics', leadingProbability: 0.21, endDate: '2028-11-07T23:59:00Z',
+      imageUrl: `${PM_IMG}/which-party-wins-the-senate-in-the-2026-midterms-OXeDuHUkn3kf.png` },
+    { isYes: true, avgPx: 0.16, costUsd: 1_100 },
   ),
   predMock(
-    { no: 9109, threadSlug: 'politics', posterId: 'mason', createdAt: daysAgo(6), replyCount: 44, repostCount: 11, upvotes: 1,
+    { no: 9109, threadSlug: 'macro', posterId: 'mason', createdAt: daysAgo(6), replyCount: 44, repostCount: 11, upvotes: 1,
       body: '>everyone said it was impossible\n>here we are\ngm' },
-    { id: 'republican-nominee-2028', slug: 'republican-nominee-2028', question: 'Republican Presidential Nominee 2028',
-      outcomes: ['Yes', 'No'], isMulti: false, category: 'Politics', leadingProbability: 1, endDate: '2028-11-07T23:59:00Z',
-      imageUrl: `${PM_IMG}/republicans+2028.png` },
+    { id: 'POLY-3585430', slug: 'POLY-3585430', eventId: 'POLY-192962', source: 'jup',
+      question: 'Tesla and SpaceX merger officially announced by June 30?',
+      outcomes: ['Yes', 'No'], isMulti: false, category: 'Tech', leadingProbability: 0.96, endDate: '2027-12-31T23:59:00Z',
+      imageUrl: `${PM_IMG}/BTC+fullsize.png` },
     { isYes: true, avgPx: 0.79, costUsd: 1_100 },
   ),
 ]
@@ -240,164 +250,6 @@ const MOCK_POSTS: RawPost[] = [
   { no: 9060, threadSlug: 'culture',  posterId: 'cultureposter', createdAt: new Date(Date.now() - 150 * 60 * 1000).toISOString(), body: 'the algo is cooked. i should not be getting crypto ads on every platform just because i looked at sol charts once',   replyCount: 21, repostCount: 5,  upvotes: 44 },
 ]
 
-// All slugs are real Polymarket event slugs — Gamma API returns the image.
-// We override displayQuestion/category to match the 2026 app context.
-// Exception: the rekt Chiefs spread card uses a fake slug so we can set resolvedOutcome.
-const STATIC_MARKET_DATA = new Map<string, MarketRef>([
-  // ── real event slugs (Gamma provides image) ──
-  ['what-price-will-bitcoin-hit-before-2027', {
-    id: 'what-price-will-bitcoin-hit-before-2027', slug: 'what-price-will-bitcoin-hit-before-2027',
-    question: 'What price will Bitcoin hit before 2027?', outcomes: ['Yes', 'No'], isMulti: false,
-    displayQuestion: 'Will BTC break $150K before 2027?', category: 'Crypto',
-    endDate: '2026-12-31',
-  }],
-  ['what-price-will-ethereum-hit-in-2025', {
-    id: 'what-price-will-ethereum-hit-in-2025', slug: 'what-price-will-ethereum-hit-in-2025',
-    question: 'What price will Ethereum hit in 2025?', outcomes: ['Yes', 'No'], isMulti: false,
-    displayQuestion: 'Will ETH reclaim $4K this cycle?', category: 'Crypto',
-    endDate: '2026-12-31',
-  }],
-  ['what-price-will-solana-hit-before-2027', {
-    id: 'what-price-will-solana-hit-before-2027', slug: 'what-price-will-solana-hit-before-2027',
-    question: 'What price will Solana hit in 2026?', outcomes: ['Yes', 'No'], isMulti: false,
-    displayQuestion: 'Will Solana flip Ethereum by market cap in 2026?', category: 'Crypto',
-    endDate: '2026-12-31',
-  }],
-  ['presidential-election-winner-2024', {
-    id: 'presidential-election-winner-2024', slug: 'presidential-election-winner-2024',
-    question: 'Presidential Election Winner 2024', outcomes: ['Yes', 'No'], isMulti: false,
-    displayQuestion: 'Will Trump dominate the 2028 primary?', category: 'Politics',
-    endDate: '2027-11-02',
-  }],
-  ['of-republican-senate-seats-after-election', {
-    id: 'of-republican-senate-seats-after-election', slug: 'of-republican-senate-seats-after-election',
-    question: '# of Republican Senate seats after Election?', outcomes: ['Yes', 'No'], isMulti: false,
-    displayQuestion: 'Will Republicans maintain Senate majority through 2028?', category: 'Politics',
-    endDate: '2027-01-20',
-  }],
-  ['super-bowl-champion-2026-731', {
-    id: 'super-bowl-champion-2026-731', slug: 'super-bowl-champion-2026-731',
-    question: 'Big Game Champion 2026', outcomes: ['Yes', 'No'], isMulti: false,
-    displayQuestion: 'Chiefs to win Super Bowl LX?', category: 'Sports',
-    endDate: '2027-02-07',
-  }],
-  ['will-openai-release-gpt-5-in-2024', {
-    id: 'will-openai-release-gpt-5-in-2024', slug: 'will-openai-release-gpt-5-in-2024',
-    question: 'Will OpenAI release GPT-5 in 2024?', outcomes: ['Yes', 'No'], isMulti: false,
-    displayQuestion: 'Will OpenAI ship before Anthropic in 2026?', category: 'Tech',
-    endDate: '2026-12-31',
-  }],
-  ['which-company-has-best-ai-model-end-of-2026', {
-    id: 'which-company-has-best-ai-model-end-of-2026', slug: 'which-company-has-best-ai-model-end-of-2026',
-    question: 'Which company has best AI model end of 2026?', outcomes: ['Yes', 'No'], isMulti: false,
-    displayQuestion: "Will Anthropic's valuation hit $3T by end of year?", category: 'Tech',
-    endDate: '2026-12-31',
-  }],
-  ['new-nvidia-ceo-named-by-december-31-2026', {
-    id: 'new-nvidia-ceo-named-by-december-31-2026', slug: 'new-nvidia-ceo-named-by-december-31-2026',
-    question: 'New NVIDIA CEO named by December 31, 2026?', outcomes: ['Yes', 'No'], isMulti: false,
-    displayQuestion: 'Will Jensen Huang resign as NVIDIA CEO in 2026?', category: 'Tech',
-    endDate: '2026-12-31',
-  }],
-  ['fed-rate-cut-by', {
-    id: 'fed-rate-cut-by', slug: 'fed-rate-cut-by',
-    question: 'Fed rate cut by?', outcomes: ['Yes', 'No'], isMulti: false,
-    displayQuestion: 'Will the Fed cut rates 50bps after the December meeting?', category: 'Macro',
-    endDate: '2026-12-18',
-  }],
-  ['netanyahu-out-before-2027', {
-    id: 'netanyahu-out-before-2027', slug: 'netanyahu-out-before-2027',
-    question: 'Netanyahu out before 2027?', outcomes: ['Yes', 'No'], isMulti: false,
-    displayQuestion: 'Is Netanyahu out before 2027?', category: 'Politics',
-    endDate: '2026-12-31',
-  }],
-  ['israel-x-iran-ceasefire-continues-throughptptpt-20260716224448963', {
-    id: 'israel-x-iran-ceasefire-continues-throughptptpt-20260716224448963',
-    slug: 'israel-x-iran-ceasefire-continues-throughptptpt-20260716224448963',
-    question: 'Israel x Iran ceasefire continues?', outcomes: ['Yes', 'No'], isMulti: false,
-    displayQuestion: 'Israel x Iran ceasefire holds through December 2026?', category: 'Politics',
-    endDate: '2026-12-31',
-  }],
-  // ── fake slug: rekt card needs resolvedOutcome + KC logo ──
-  ['will-the-chiefs-cover-the-spread-in-week-12-20261125', {
-    id: 'will-the-chiefs-cover-the-spread-in-week-12-20261125', slug: 'will-the-chiefs-cover-the-spread-in-week-12-20261125',
-    question: 'Will the Chiefs cover the spread in Week 12?', outcomes: ['Yes', 'No'], isMulti: false,
-    category: 'Sports', imageUrl: 'https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/KC.png',
-    resolvedOutcome: 'No',
-  }],
-  // ── Sports Showcase Markets (Moneyline, Props, Spreads, Totals, UFC, Soccer, Futures) ──
-  ['nfl-chiefs-vs-bills-moneyline', {
-    id: 'nfl-chiefs-vs-bills-moneyline', slug: 'nfl-chiefs-vs-bills-moneyline',
-    question: 'Chiefs vs Bills — Winner', displayQuestion: 'Chiefs vs Bills — Moneyline',
-    outcomes: ['Chiefs', 'Bills'], leadingProbability: 0.62, isMulti: false,
-    category: 'NFL · Moneyline', imageUrl: 'https://a.espncdn.com/i/teamlogos/nfl/500/kc.png',
-    endDate: new Date(Date.now() + 5 * 3600 * 1000).toISOString(),
-  }],
-  ['nba-prop-luka-doncic-points-31-5', {
-    id: 'nba-prop-luka-doncic-points-31-5', slug: 'nba-prop-luka-doncic-points-31-5',
-    question: 'Luka Dončić Points vs Suns', displayQuestion: 'Luka Dončić — 31.5 Points',
-    outcomes: ['Over 31.5', 'Under 31.5'], leadingProbability: 0.68, isMulti: false,
-    category: 'NBA · Player Prop', imageUrl: 'https://a.espncdn.com/i/headshots/nba/players/full/3945274.png',
-    endDate: new Date(Date.now() + 3 * 3600 * 1000).toISOString(),
-  }],
-  ['nba-spread-celtics-knicks-6-5', {
-    id: 'nba-spread-celtics-knicks-6-5', slug: 'nba-spread-celtics-knicks-6-5',
-    question: 'Celtics vs Knicks — Point Spread', displayQuestion: 'Celtics (-6.5) vs Knicks',
-    outcomes: ['Celtics -6.5', 'Knicks +6.5'], leadingProbability: 0.39, isMulti: false,
-    category: 'NBA · Spread', imageUrl: 'https://a.espncdn.com/i/teamlogos/nba/500/bos.png',
-    endDate: new Date(Date.now() + 2 * 3600 * 1000).toISOString(),
-  }],
-  ['nfl-total-ravens-bengals-50-5', {
-    id: 'nfl-total-ravens-bengals-50-5', slug: 'nfl-total-ravens-bengals-50-5',
-    question: 'Ravens @ Bengals — Total Points', displayQuestion: 'Ravens @ Bengals — Total 50.5',
-    outcomes: ['Over 50.5', 'Under 50.5'], leadingProbability: 0.71, isMulti: false,
-    category: 'NFL · Total', imageUrl: 'https://a.espncdn.com/i/teamlogos/nfl/500/bal.png',
-    endDate: new Date(Date.now() + 8 * 3600 * 1000).toISOString(),
-  }],
-  ['nfl-prop-saquon-barkley-anytime-td', {
-    id: 'nfl-prop-saquon-barkley-anytime-td', slug: 'nfl-prop-saquon-barkley-anytime-td',
-    question: 'Saquon Barkley Anytime Touchdown', displayQuestion: 'Saquon Barkley — Anytime TD?',
-    outcomes: ['Yes', 'No'], leadingProbability: 0.74, isMulti: false,
-    category: 'NFL · Player Prop', imageUrl: 'https://a.espncdn.com/i/headshots/nfl/players/full/3929630.png',
-    endDate: new Date(Date.now() + 6 * 3600 * 1000).toISOString(),
-  }],
-  ['ufc-312-topuria-vs-volkanovski-2', {
-    id: 'ufc-312-topuria-vs-volkanovski-2', slug: 'ufc-312-topuria-vs-volkanovski-2',
-    question: 'UFC 312 Main Event Winner', displayQuestion: 'UFC 312: Topuria vs Volkanovski 2',
-    outcomes: ['Topuria', 'Volkanovski'], leadingProbability: 0.73, isMulti: false,
-    category: 'UFC · Moneyline', imageUrl: 'https://a.espncdn.com/i/teamlogos/leagues/500/ufc.png',
-    endDate: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
-  }],
-  ['epl-arsenal-vs-liverpool-winner', {
-    id: 'epl-arsenal-vs-liverpool-winner', slug: 'epl-arsenal-vs-liverpool-winner',
-    question: 'Arsenal vs Liverpool — Match Winner', displayQuestion: 'Arsenal vs Liverpool — Moneyline',
-    outcomes: ['Arsenal', 'Liverpool'], leadingProbability: 0.44, isMulti: false,
-    category: 'EPL · Moneyline', imageUrl: 'https://a.espncdn.com/i/teamlogos/soccer/500/364.png',
-    endDate: new Date(Date.now() + 18 * 3600 * 1000).toISOString(),
-  }],
-  ['nba-prop-steph-curry-threes-4-5', {
-    id: 'nba-prop-steph-curry-threes-4-5', slug: 'nba-prop-steph-curry-threes-4-5',
-    question: 'Steph Curry 3-Pointers Made (4.5)', displayQuestion: 'Steph Curry — Over 4.5 Threes',
-    outcomes: ['Over 4.5', 'Under 4.5'], leadingProbability: 1.0, isMulti: false,
-    category: 'NBA · Player Prop', imageUrl: 'https://a.espncdn.com/i/headshots/nba/players/full/3975.png',
-    resolvedOutcome: 'Over 4.5',
-  }],
-  ['nfl-spread-cowboys-eagles-3-5', {
-    id: 'nfl-spread-cowboys-eagles-3-5', slug: 'nfl-spread-cowboys-eagles-3-5',
-    question: 'Cowboys (-3.5) vs Eagles', displayQuestion: 'Cowboys (-3.5) vs Eagles',
-    outcomes: ['Cowboys -3.5', 'Eagles +3.5'], leadingProbability: 0.0, isMulti: false,
-    category: 'NFL · Spread', imageUrl: 'https://a.espncdn.com/i/teamlogos/nfl/500/dal.png',
-    resolvedOutcome: 'Eagles +3.5',
-  }],
-  ['nba-futures-okc-thunder-championship-2026', {
-    id: 'nba-futures-okc-thunder-championship-2026', slug: 'nba-futures-okc-thunder-championship-2026',
-    question: 'OKC Thunder to win 2026 NBA Finals?', displayQuestion: 'OKC Thunder to win 2026 NBA Finals?',
-    outcomes: ['Yes', 'No'], leadingProbability: 0.31, isMulti: false,
-    category: 'NBA · Futures', imageUrl: 'https://a.espncdn.com/i/teamlogos/nba/500/okc.png',
-    endDate: '2026-06-20',
-  }],
-])
-
 export const useFeedStore = create<FeedState>((set, get) => ({
   posts:          [],
   threads:        [],
@@ -475,26 +327,9 @@ export const useFeedStore = create<FeedState>((set, get) => ({
           const no = Number(r.no) || 0
           const rawReplies = r.reply_count ?? 0
           const rawSlug = typeof r.polymarket_slug === 'string' ? r.polymarket_slug.trim() : ''
-          const apiMarket = rawSlug ? markets.get(rawSlug) : undefined
-          const staticMarket = rawSlug ? STATIC_MARKET_DATA.get(rawSlug) : undefined
-          const market: Post['market'] = rawSlug
-            ? apiMarket
-              ? {
-                  ...apiMarket,
-                  imageUrl:        apiMarket.imageUrl || staticMarket?.imageUrl,
-                  displayQuestion: staticMarket?.displayQuestion ?? apiMarket.displayQuestion,
-                  category:        staticMarket?.category ?? apiMarket.category,
-                }
-              : staticMarket ?? {
-                  id: rawSlug,
-                  slug: rawSlug,
-                  question: rawSlug
-                    .replace(/-/g, ' ')
-                    .replace(/\b\w/g, (c: string) => c.toUpperCase()),
-                  outcomes: ['Yes', 'No'],
-                  isMulti: false,
-                }
-            : undefined
+          const apiMarket = rawSlug && isJupMarketId(rawSlug) ? markets.get(rawSlug) : undefined
+          // Only attach live Solana-executable Jupiter Prediction markets (never unexecutable legacy slugs)
+          const market: Post['market'] = apiMarket
           const cleanBody = String(r.body ?? '').replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n')
           const pnl = r.pnl ?? undefined
           const { jupPosition, predPosition } = splitStoredPosition(r.hl_position)
@@ -513,6 +348,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
             platAwardedAt: r.plat_awarded_at ?? undefined,
             pnl,
             replyTo:       r.reply_to ?? undefined,
+            market,
             jupPosition,
             predPosition,
           }
