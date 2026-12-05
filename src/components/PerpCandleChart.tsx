@@ -9,7 +9,7 @@ import {
   type ISeriesApi,
   type UTCTimestamp,
 } from 'lightweight-charts'
-import { RotateCcw, ChevronUp, ChevronDown } from 'lucide-react'
+import { RotateCcw, ChevronUp, ChevronDown, Plus, Minus } from 'lucide-react'
 import type { PerpCoin } from '@/lib/jupPerps'
 
 // Exact Nexus candlestick palette: pure black canvas, white UP candles, electric blue DOWN candles
@@ -236,15 +236,15 @@ export default function PerpCandleChart({
         minBarSpacing: 2,
       },
       handleScroll: {
-        mouseWheel: true,
+        mouseWheel: false,
         pressedMouseMove: true,
         horzTouchDrag: true,
-        vertTouchDrag: true,
+        vertTouchDrag: false,
       },
       handleScale: {
         axisPressedMouseMove: { time: true, price: true },
         axisDoubleClickReset: { time: true, price: true },
-        mouseWheel: true,
+        mouseWheel: false,
         pinch: true,
       },
     })
@@ -284,7 +284,23 @@ export default function PerpCandleChart({
     })
     ro.observe(el)
 
+    // Let normal vertical scroll pass through to scroll the page; pinch (ctrlKey) or Cmd+wheel zooms candles.
+    const onWheelZoom = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return
+      e.preventDefault()
+      const ts = chart.timeScale()
+      const range = ts.getVisibleLogicalRange()
+      if (!range) return
+      const span = range.to - range.from
+      const factor = e.deltaY > 0 ? 1.18 : 0.85
+      const nextSpan = Math.max(12, Math.min(320, span * factor))
+      const anchor = range.to
+      ts.setVisibleLogicalRange({ from: anchor - nextSpan, to: anchor })
+    }
+    el.addEventListener('wheel', onWheelZoom, { passive: false })
+
     return () => {
+      el.removeEventListener('wheel', onWheelZoom)
       ro.disconnect()
       chart.remove()
       chartRef.current = null
@@ -366,6 +382,17 @@ export default function PerpCandleChart({
     chart.timeScale().resetTimeScale()
   }
 
+  function handleZoom(factor: number) {
+    const chart = chartRef.current
+    if (!chart) return
+    const ts = chart.timeScale()
+    const range = ts.getVisibleLogicalRange()
+    if (!range) return
+    const span = range.to - range.from
+    const nextSpan = Math.max(12, Math.min(320, span * factor))
+    ts.setVisibleLogicalRange({ from: range.to - nextSpan, to: range.to })
+  }
+
   const display = hovered ?? latest
   const candleChgPct = display && display.o > 0 ? ((display.c - display.o) / display.o) * 100 : null
 
@@ -416,22 +443,50 @@ export default function PerpCandleChart({
           })}
         </div>
 
-        {/* Right Controls: Auto/Reset Scale + Collapse/Expand */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        {/* Right Controls: Zoom - / + + Auto/Reset Scale + Collapse/Expand */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           {!collapsed && (
-            <button
-              type="button"
-              onClick={handleResetView}
-              title="Reset zoom & price scale"
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: 4,
-                height: 24, padding: '0 8px', borderRadius: 6,
-                background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)',
-                color: '#A1A1AA', fontSize: 11, fontWeight: 600, fontFamily: GEIST, cursor: 'pointer',
-              }}
-            >
-              <RotateCcw size={10.5} /> Auto
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => handleZoom(1.28)}
+                title="Zoom out"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                  width: 24, height: 24, borderRadius: 6,
+                  background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)',
+                  color: '#A1A1AA', cursor: 'pointer',
+                }}
+              >
+                <Minus size={12} />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleZoom(0.76)}
+                title="Zoom in"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                  width: 24, height: 24, borderRadius: 6,
+                  background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)',
+                  color: '#A1A1AA', cursor: 'pointer',
+                }}
+              >
+                <Plus size={12} />
+              </button>
+              <button
+                type="button"
+                onClick={handleResetView}
+                title="Reset zoom & price scale"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                  height: 24, padding: '0 8px', borderRadius: 6,
+                  background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)',
+                  color: '#A1A1AA', fontSize: 11, fontWeight: 600, fontFamily: GEIST, cursor: 'pointer',
+                }}
+              >
+                <RotateCcw size={10.5} /> Auto
+              </button>
+            </>
           )}
           <button
             type="button"

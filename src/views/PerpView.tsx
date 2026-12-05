@@ -142,7 +142,16 @@ export default function PerpView() {
     () => posts.filter((p) => !p.replyTo && p.jupPosition?.coin?.toUpperCase() === coin),
     [posts, coin],
   )
-  const ranked = rankAndFilterPosts(coinPosts, { upvotes, downvotes }, { sort: 'hot', holdersOnly: false })
+  const fallbackPerpPosts = useMemo(
+    () => posts.filter((p) => !p.replyTo && Boolean(p.jupPosition)),
+    [posts],
+  )
+  const usingFallbackPosts = coinPosts.length === 0 && fallbackPerpPosts.length > 0
+  const ranked = rankAndFilterPosts(
+    usingFallbackPosts ? fallbackPerpPosts : coinPosts,
+    { upvotes, downvotes },
+    { sort: 'hot', holdersOnly: false },
+  )
 
   useEffect(() => {
     const keys = ranked.map((p) => `post:${p.no}`)
@@ -280,13 +289,13 @@ export default function PerpView() {
           </div>
 
           {/* Live Nexus Candlestick Chart (Black bg, White UP, Blue DOWN) */}
-          <PerpCandleChart coin={coin} livePrice={stats?.price} height={isDesktop ? 440 : 320} />
+          <PerpCandleChart coin={coin} livePrice={stats?.price} height={isDesktop ? 350 : 310} />
         </div>
 
         {/* Tabs */}
         <div style={{ display: 'flex', borderBottom: `1px solid ${C.divider}`, paddingLeft: 16, paddingRight: 16, gap: 22, marginTop: 4 }}>
           {([
-            { id: 'Feed' as const, label: `${coin} Feed (${ranked.length})` },
+            { id: 'Feed' as const, label: `${usingFallbackPosts ? 'Perps' : coin} Feed (${ranked.length})` },
             ...(!isDesktop ? [{ id: 'Order Book' as const, label: 'Order Book' }] : []),
             { id: 'Predictions' as const, label: `Predictions (${predEvents.length})` },
             { id: 'Positions' as const, label: `Positions (${coinPositions.length})` },
@@ -317,7 +326,14 @@ export default function PerpView() {
               No {coin}-PERP takes posted yet.
             </div>
           ) : (
-            ranked.map((post) => <PostCard key={post.no} post={post} />)
+            <>
+              {usingFallbackPosts && (
+                <div style={{ padding: '10px 16px 2px', fontSize: 12, color: C.secondary }}>
+                  No {coin}-PERP takes yet · showing live Jupiter Perps feed
+                </div>
+              )}
+              {ranked.map((post) => <PostCard key={post.no} post={post} />)}
+            </>
           )
         ) : tab === 'Order Book' ? (
           <div style={{ padding: '12px 16px' }}>
