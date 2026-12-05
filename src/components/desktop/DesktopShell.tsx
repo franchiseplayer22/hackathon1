@@ -76,7 +76,8 @@ export default function DesktopShell() {
   const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
   const activeBoard = pathname === '/feed' ? params.get('board') : null
   const isHomeFeed = pathname === '/feed' && !activeBoard
-  const showRail = pathname === '/feed' || pathname.startsWith('/perp/') || pathname.startsWith('/market/')
+  const isPerpPage = pathname.startsWith('/perp/')
+  const showRail = pathname === '/feed' || isPerpPage || pathname.startsWith('/market/')
 
   return (
     <div className="desktop-shell">
@@ -136,7 +137,7 @@ export default function DesktopShell() {
 
       <div className="desk-body">
         {/* ── Left sidebar ── */}
-        <aside className="desk-sidebar">
+        <aside className={`desk-sidebar${isPerpPage ? ' desk-sidebar-compact' : ''}`}>
           {NAV.map(({ path, icon: Icon, label }) => {
             const active = path === '/feed' ? isHomeFeed : pathname === path || pathname.startsWith(path + '/')
             return (
@@ -180,8 +181,14 @@ export default function DesktopShell() {
 
         {/* ── Main + right rail ── */}
         <main className="desk-main" style={pathname === '/reels' ? { overflow: 'hidden' } : undefined}>
-          <div className="desk-columns" style={pathname === '/reels' ? { padding: 0, height: '100%' } : undefined}>
-            <div className="desk-feed" style={pathname === '/reels' ? { maxWidth: '100%', height: '100%' } : undefined}>
+          <div
+            className={`desk-columns${isPerpPage ? ' desk-columns-terminal' : ''}`}
+            style={pathname === '/reels' ? { padding: 0, height: '100%' } : undefined}
+          >
+            <div
+              className={`desk-feed${isPerpPage ? ' desk-feed-terminal' : ''}`}
+              style={pathname === '/reels' ? { maxWidth: '100%', height: '100%' } : undefined}
+            >
               <Outlet />
             </div>
             {showRail && <RightRail />}

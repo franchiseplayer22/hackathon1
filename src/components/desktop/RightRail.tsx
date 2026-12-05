@@ -4,8 +4,10 @@ import type { Post } from '@/constants/models'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { COIN_LOGO, fmtPerpPnl, relativeTime } from '@/components/PostCard'
 import { resolveHandle } from '@/lib/handles'
-import { isPerpCoin, PERP_META } from '@/lib/jupPerps'
-import { fetchEvents, fmtCents, predCallStats, searchEvents, yesProbability, type PredEvent } from '@/lib/jupPredict'
+import { isPerpCoin } from '@/lib/jupPerps'
+import { fetchEvents, fmtCents, predCallStats, yesProbability, type PredEvent } from '@/lib/jupPredict'
+import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
+import PerpOrderBook from '@/components/PerpOrderBook'
 
 const GEIST = "'Geist', system-ui, sans-serif"
 
@@ -121,44 +123,34 @@ export default function RightRail() {
   const { pathname } = useLocation()
   const posts = useFeedStore((s) => s.posts)
   const loadFeed = useFeedStore((s) => s.load)
+  const openTrade = useTradeSheetStore((s) => s.open)
 
   const [windowMode, setWindowMode] = useState<'24h' | '7d'>('24h')
   const [predRows, setPredRows] = useState<PredRailRow[]>([])
 
-  // Ensure posts are hydrated even when landing directly on /perp/* or /market/*
-  useEffect(() => {
-    if (posts.length === 0) loadFeed({ sort: 'hot', holdersOnly: false })
-  }, [posts.length, loadFeed])
-
   const perpMatch = pathname.match(/^\/perp\/([A-Za-z0-9]+)/)
   const activePerpCoin = perpMatch && isPerpCoin(perpMatch[1].toUpperCase()) ? perpMatch[1].toUpperCase() : null
+  const isMarketPage = pathname.startsWith('/market/')
 
-  // Live Jupiter Prediction markets card: coin-contextual on /perp/:coin, trending elsewhere
+  // Ensure posts are hydrated when landing directly on /market/*
   useEffect(() => {
-    const ctrl = new AbortController()
-    const run = async () => {
-      try {
-        if (activePerpCoin && isPerpCoin(activePerpCoin)) {
-          const query = PERP_META[activePerpCoin].name
-          const found = await searchEvents(query, 8, ctrl.signal).catch(() => [] as PredEvent[])
-          const rows = eventsToRows(found)
-          if (rows.length >= 2) {
-            if (!ctrl.signal.aborted) setPredRows(rows.slice(0, 5))
-            return
-          }
-          const cryptoEvs = await fetchEvents({ category: 'crypto', filter: 'trending', end: 8 }, ctrl.signal).catch(() => [])
-          if (!ctrl.signal.aborted) setPredRows(eventsToRows(cryptoEvs).slice(0, 5))
-        } else {
-          const trending = await fetchEvents({ filter: 'trending', end: 8 }, ctrl.signal).catch(() => [])
-          if (!ctrl.signal.aborted) setPredRows(eventsToRows(trending).slice(0, 5))
-        }
-      } catch {
-        // Non-fatal
-      }
+    if (!activePerpCoin && posts.length === 0) loadFeed({ sort: 'hot', holdersOnly: false })
+  }, [activePerpCoin, posts.length, loadFeed])
+
+  // Live Jupiter Prediction markets card — only on /market/* (keeps /feed clean with 2 cards max)
+  useEffect(() => {
+    if (!isMarketPage) {
+      setPredRows([])
+      return
     }
-    run()
+    const ctrl = new AbortController()
+    fetchEvents({ filter: 'trending', end: 8 }, ctrl.signal)
+      .then((trending) => {
+        if (!ctrl.signal.aborted) setPredRows(eventsToRows(trending).slice(0, 4))
+      })
+      .catch(() => {})
     return () => ctrl.abort()
-  }, [activePerpCoin])
+  }, [isMarketPage])
 
   const allItems = useMemo(() => posts.map(toItem).filter((x): x is RailItem => x != null), [posts])
 
@@ -176,13 +168,26 @@ export default function RightRail() {
     [allItems],
   )
 
+  // Pro Perp Terminal: strictly 1 clean element in the rail — Live Hyperliquid Order Book / Trades
+  if (activePerpCoin && isPerpCoin(activePerpCoin)) {
+    return (
+      <aside className="desk-rail desk-rail-terminal">
+        <PerpOrderBook
+          coin={activePerpCoin}
+          levels={14}
+          onSelectPrice={(_, side) => openTrade({ coin: activePerpCoin, side, leverage: 5 })}
+        />
+      </aside>
+    )
+  }
+
   return (
     <aside className="desk-rail">
-      {/* Contextual Prediction Markets quick-switch (especially killer on /perp/:coin!) */}
-      {predRows.length > 0 && (
+      {/* On /market/*: Live Predictions quick-switch (max 2 cards total) */}
+      {isMarketPage && predRows.length > 0 && (
         <div className="rail-card">
           <div className="rail-title">
-            <span>{activePerpCoin ? `${activePerpCoin} Predictions` : 'Live Predictions'}</span>
+            <span>Live Predictions</span>
             <button
               type="button"
               onClick={() => navigate('/search')}
@@ -247,7 +252,7 @@ export default function RightRail() {
         items={prints}
       />
 
-      <RailCard title="Fresh rekt" items={rekt} />
+      {!isMarketPage && <RailCard title="Fresh rekt" items={rekt} />}
 
       <div className="rail-sub" style={{ padding: '0 16px', lineHeight: '17px', fontSize: 12.5 }}>
         Trades routed through Jupiter. Not financial advice.

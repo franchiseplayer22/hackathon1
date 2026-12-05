@@ -430,7 +430,16 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
   padding: 0 24px 40px;
 }
 
+.desk-columns-terminal {
+  gap: 16px;
+  padding: 0 16px 32px;
+  max-width: 1560px;
+  margin: 0 auto;
+  width: 100%;
+}
+
 .desk-feed { width: 100%; max-width: 732px; min-width: 0; }
+.desk-feed-terminal { max-width: none; flex: 1; }
 
 .desk-rail {
   width: 316px;
@@ -443,6 +452,51 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
   flex-direction: column;
   gap: 16px;
 }
+
+.desk-rail-terminal {
+  width: 300px;
+  margin-top: 12px;
+  top: 12px;
+}
+
+/* Forced compact icon rail on pro terminal pages (/perp/*) so chart + orderbook get full width */
+.desk-sidebar-compact {
+  width: 68px;
+  padding: 12px 8px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.desk-sidebar-compact .desk-nav-item {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  justify-content: center;
+  gap: 0;
+}
+.desk-sidebar-compact .desk-nav-label { display: none; }
+.desk-sidebar-compact .desk-hide-compact { display: none; }
+.desk-sidebar-compact .desk-perps-card {
+  margin-top: 12px;
+  padding-top: 12px;
+  border: none;
+  border-top: 1px solid var(--divider);
+  border-radius: 0;
+  width: 100%;
+}
+.desk-sidebar-compact .desk-perps-card .desk-section-label { display: none; }
+.desk-sidebar-compact .desk-perps-card .side-row {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: 2px auto;
+  border-radius: 999px;
+  justify-content: center;
+  gap: 0;
+}
+.desk-sidebar-compact .desk-perps-card .side-row:hover { background: #181818; }
+.desk-sidebar-compact .desk-perps-card .side-row-name,
+.desk-sidebar-compact .desk-perps-card .side-num { display: none; }
 
 /* Collapse priority:
    1. <= 1279px: Left sidebar collapses FIRST into a 68px icon rail; right rail stays visible.

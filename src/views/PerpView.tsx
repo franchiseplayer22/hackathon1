@@ -4,6 +4,7 @@ import { ChevronLeft, Share2 } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import PostCard, { COIN_LOGO, fmtPerpPnl } from '@/components/PostCard'
 import PerpCandleChart, { CANDLE_DOWN, CANDLE_UP } from '@/components/PerpCandleChart'
+import PerpOrderBook from '@/components/PerpOrderBook'
 import { ALL_PERP_COINS, fetchMarketStats, isPerpCoin, PERP_META, type JupMarketStats, type PerpCoin } from '@/lib/jupPerps'
 import { fetchEvents, searchEvents, yesProbability, type PredEvent } from '@/lib/jupPredict'
 import { useFeedStore } from '@/stores/useFeedStore'
@@ -13,9 +14,26 @@ import { usePredictSheetStore } from '@/stores/usePredictSheetStore'
 import { useVoteStore } from '@/stores/useVoteStore'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { rankAndFilterPosts } from '@/lib/ranking'
+import { useIsDesktop } from '@/lib/useIsDesktop'
 
 const GEIST = "'Geist', system-ui, sans-serif"
 const COINS: PerpCoin[] = ALL_PERP_COINS
+const HL_INFO_URL = 'https://api.hyperliquid.xyz/info'
+
+interface HlMarketCtx {
+  oraclePx: number
+  dayVolUsd: number
+  openInterestUsd: number
+  fundingPct: number
+}
+
+function fmtCompactUsd(v: number): string {
+  if (!Number.isFinite(v) || v <= 0) return '—'
+  if (v >= 1_000_000_000) return `$${(v / 1_000_000_000).toFixed(2)}B`
+  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`
+  if (v >= 1_000) return `$${(v / 1_000).toFixed(0)}K`
+  return `$${v.toFixed(0)}`
+}
 
 function fmtPx(px: number): string {
   if (!px) return '—'
@@ -31,8 +49,10 @@ export default function PerpView() {
   const coin: PerpCoin = isPerpCoin(upper) ? upper : 'SOL'
   const meta = PERP_META[coin]
 
+  const isDesktop = useIsDesktop()
   const [stats, setStats] = useState<JupMarketStats | null>(null)
-  const [tab, setTab] = useState<'Feed' | 'Predictions' | 'Positions'>('Feed')
+  const [hlCtx, setHlCtx] = useState<HlMarketCtx | null>(null)
+  const [tab, setTab] = useState<'Feed' | 'Order Book' | 'Predictions' | 'Positions'>('Feed')
   const [predEvents, setPredEvents] = useState<PredEvent[]>([])
 
   const posts = useFeedStore((s) => s.posts)
@@ -56,11 +76,49 @@ export default function PerpView() {
 
   useEffect(() => {
     setStats(null)
+    setHlCtx(null)
     const ctrl = new AbortController()
     const load = () => fetchMarketStats(coin, ctrl.signal).then(setStats).catch(() => {})
+    const loadHl = async () => {
+      try {
+        const res = await fetch(HL_INFO_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'metaAndAssetCtxs' }),
+          signal: ctrl.signal,
+        })
+        if (!res.ok) return
+        const json = (await res.json()) as [
+          { universe?: Array<{ name: string }> },
+          Array<{ oraclePx?: string; dayNtlVlm?: string; openInterest?: string; funding?: string; markPx?: string }>,
+        ]
+        const idx = json?.[0]?.universe?.findIndex((u) => u.name.toUpperCase() === coin) ?? -1
+        if (idx >= 0 && json[1]?.[idx] && !ctrl.signal.aborted) {
+          const c = json[1][idx]
+          const oraclePx = parseFloat(c.oraclePx ?? c.markPx ?? '0') || 0
+          const dayVolUsd = parseFloat(c.dayNtlVlm ?? '0') || 0
+          const oiCoin = parseFloat(c.openInterest ?? '0') || 0
+          const fundingPct = (parseFloat(c.funding ?? '0') || 0) * 100
+          setHlCtx({
+            oraclePx,
+            dayVolUsd,
+            openInterestUsd: oiCoin * oraclePx,
+            fundingPct,
+          })
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
     load()
+    loadHl()
     const id = window.setInterval(load, 8_000)
-    return () => { ctrl.abort(); window.clearInterval(id) }
+    const hlId = window.setInterval(loadHl, 30_000)
+    return () => {
+      ctrl.abort()
+      window.clearInterval(id)
+      window.clearInterval(hlId)
+    }
   }, [coin])
 
   // Live Jupiter prediction / up-down markets for this coin (fallback to trending crypto markets)
@@ -163,11 +221,11 @@ export default function PerpView() {
       {/* Content */}
       <div style={{ flex: 1, paddingBottom: 92 }}>
         <div style={{ padding: '14px 16px 12px' }}>
-          {/* Coin Hero */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
+          {/* Coin Hero + Terminal Stats Strip */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14, marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               {COIN_LOGO[coin] && (
-                <img src={COIN_LOGO[coin]} alt={coin} style={{ width: 38, height: 38, borderRadius: '50%', background: '#141418', padding: 4 }} />
+                <img src={COIN_LOGO[coin]} alt={coin} style={{ width: 36, height: 36, borderRadius: '50%', background: '#141418', padding: 3 }} />
               )}
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -186,7 +244,30 @@ export default function PerpView() {
               </div>
             </div>
 
-            <div style={{ textAlign: 'right', fontFamily: GEIST }}>
+            {isDesktop && hlCtx && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 22, fontFamily: GEIST, fontVariantNumeric: 'tabular-nums' }}>
+                <div>
+                  <div style={{ fontSize: 11, color: '#71717A' }}>Oracle</div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#E4E4E7' }}>{fmtPx(hlCtx.oraclePx)}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, color: '#71717A' }}>24h Volume</div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#E4E4E7' }}>{fmtCompactUsd(hlCtx.dayVolUsd)}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, color: '#71717A' }}>Open Interest</div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#E4E4E7' }}>{fmtCompactUsd(hlCtx.openInterestUsd)}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, color: '#71717A' }}>1h Funding</div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: hlCtx.fundingPct >= 0 ? '#22C55E' : '#EF4444' }}>
+                    {hlCtx.fundingPct >= 0 ? '+' : ''}{hlCtx.fundingPct.toFixed(4)}%
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div style={{ textAlign: 'right', fontFamily: GEIST, fontVariantNumeric: 'tabular-nums', marginLeft: 'auto' }}>
               <div style={{ fontSize: 22, fontWeight: 700, color: '#fff', lineHeight: '25px' }}>
                 {stats ? fmtPx(stats.price) : '—'}
               </div>
@@ -199,13 +280,14 @@ export default function PerpView() {
           </div>
 
           {/* Live Nexus Candlestick Chart (Black bg, White UP, Blue DOWN) */}
-          <PerpCandleChart coin={coin} livePrice={stats?.price} height={340} />
+          <PerpCandleChart coin={coin} livePrice={stats?.price} height={isDesktop ? 440 : 320} />
         </div>
 
         {/* Tabs */}
         <div style={{ display: 'flex', borderBottom: `1px solid ${C.divider}`, paddingLeft: 16, paddingRight: 16, gap: 22, marginTop: 4 }}>
           {([
             { id: 'Feed' as const, label: `${coin} Feed (${ranked.length})` },
+            ...(!isDesktop ? [{ id: 'Order Book' as const, label: 'Order Book' }] : []),
             { id: 'Predictions' as const, label: `Predictions (${predEvents.length})` },
             { id: 'Positions' as const, label: `Positions (${coinPositions.length})` },
           ]).map((t) => {
@@ -237,6 +319,15 @@ export default function PerpView() {
           ) : (
             ranked.map((post) => <PostCard key={post.no} post={post} />)
           )
+        ) : tab === 'Order Book' ? (
+          <div style={{ padding: '12px 16px' }}>
+            <PerpOrderBook
+              coin={coin}
+              levels={10}
+              embedded
+              onSelectPrice={(_, side) => openTrade({ coin, side, leverage: 5 })}
+            />
+          </div>
         ) : tab === 'Predictions' ? (
           <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
             {predEvents.length === 0 ? (
