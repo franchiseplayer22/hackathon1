@@ -11,16 +11,16 @@ import { ALL_PERP_COINS, fetchMarketStats, isPerpCoin, PERP_META, type JupMarket
 import { fetchEvents, fmtCents, searchEvents, yesProbability, type PredEvent } from '@/lib/jupPredict'
 import {
   ALL_UPDOWN_COINS,
-  fetchUpDownSpotSeries,
+  fetchPriceToBeat,
   fetchUpDownSpotTick,
   fmtCountdown,
   fmtRoundWindowLabel,
   fmtUpDownSpot,
   isUpDownCoin,
   UPDOWN_COIN_META,
-  type SpotPoint,
   type UpDownCoin,
 } from '@/lib/jupUpDown'
+import { useUpDownLiveFeed } from '@/lib/useUpDownLiveFeed'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { usePositionStore } from '@/stores/usePositionStore'
 import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
@@ -90,9 +90,9 @@ export default function PerpView() {
   const refreshUdRounds = useUpDownStore((s) => s.refreshRounds)
 
   const [nowMs, setNowMs] = useState(() => Date.now())
-  const [spotPoints, setSpotPoints] = useState<SpotPoint[]>([])
   const [priceToBeat, setPriceToBeat] = useState<number | null>(null)
-  const [spotLivePx, setSpotLivePx] = useState<number | null>(null)
+  const [fallbackTickPx, setFallbackTickPx] = useState<number | null>(null)
+  const liveTickRef = useRef<{ price: number; ts: number } | null>(null)
 
   const posts = useFeedStore((s) => s.posts)
   const loadFeed = useFeedStore((s) => s.load)
@@ -145,44 +145,52 @@ export default function PerpView() {
     }
   }, [isUpDown, activeRound, nowMs, setUdSelectedEventId, refreshUdRounds])
 
-  // Fetch live spot series + Price to Beat for active Up/Down round, plus 2s live spot ticks
+  // Dual-feed real-time WebSocket stream (Polymarket RTDS Chainlink/Binance + Hyperliquid allMids)
+  const { livePrice: wsLivePx } = useUpDownLiveFeed(
+    upDownCoin,
+    activeRound?.timeframe ?? udTimeframe,
+    isUpDown,
+    (tick) => {
+      liveTickRef.current = { price: tick.price, ts: tick.timestamp }
+    },
+  )
+
+  const spotLivePx = wsLivePx ?? fallbackTickPx
+
+  // Fetch exact "Price to Beat" at windowStartMs + initial REST tick seed before first WS frame
   useEffect(() => {
     if (!isUpDown) return
     const ctrl = new AbortController()
     const winStart = activeRound?.windowStartMs ?? Math.floor(Date.now() / 300_000) * 300_000
-    const tf = activeRound?.timeframe ?? udTimeframe
 
-    setSpotPoints([])
+    liveTickRef.current = null
     setPriceToBeat(null)
+    setFallbackTickPx(null)
 
-    const loadSeries = () => {
-      fetchUpDownSpotSeries(upDownCoin, tf, winStart, ctrl.signal)
-        .then((res) => {
-          if (ctrl.signal.aborted) return
-          setSpotPoints(res.points)
-          if (res.priceToBeat != null) setPriceToBeat(res.priceToBeat)
-          if (res.livePrice != null) setSpotLivePx(res.livePrice)
-        })
-        .catch(() => {})
-    }
-
-    const loadTick = () => {
-      fetchUpDownSpotTick(upDownCoin, ctrl.signal)
+    const loadBeat = () => {
+      fetchPriceToBeat(upDownCoin, winStart, ctrl.signal)
         .then((px) => {
-          if (!ctrl.signal.aborted && px != null) setSpotLivePx(px)
+          if (!ctrl.signal.aborted && px != null) setPriceToBeat(px)
         })
         .catch(() => {})
     }
 
-    loadSeries()
-    const seriesId = window.setInterval(loadSeries, 15_000)
-    const tickId = window.setInterval(loadTick, 2_000)
+    fetchUpDownSpotTick(upDownCoin, ctrl.signal)
+      .then((px) => {
+        if (!ctrl.signal.aborted && px != null) {
+          setFallbackTickPx(px)
+          if (!liveTickRef.current) liveTickRef.current = { price: px, ts: Date.now() }
+        }
+      })
+      .catch(() => {})
+
+    loadBeat()
+    const beatId = window.setInterval(loadBeat, 20_000)
     return () => {
       ctrl.abort()
-      window.clearInterval(seriesId)
-      window.clearInterval(tickId)
+      window.clearInterval(beatId)
     }
-  }, [isUpDown, upDownCoin, activeRound?.eventId, activeRound?.windowStartMs, activeRound?.timeframe, udTimeframe])
+  }, [isUpDown, upDownCoin, activeRound?.eventId, activeRound?.windowStartMs])
 
   const coinPositions = useMemo(
     () => positions.filter((p) => p.coin.toUpperCase() === activeCoinLabel),
@@ -515,19 +523,19 @@ export default function PerpView() {
                 </div>
               </div>
 
-              {/* Nexus-Style Live Up/Down Spot Chart with Dashed Price-to-Beat Line */}
+              {/* Nexus-Style Live Up/Down Chart: Silky 1s Curved Gradient Line <-> Nexus Candles + Independent Intervals */}
               <UpDownPriceChart
                 coin={upDownCoin}
-                points={spotPoints}
+                liveTickRef={liveTickRef}
                 livePrice={spotLivePx}
                 priceToBeat={priceToBeat}
                 activeRound={activeRound}
                 roundsForTf={coinTfRounds}
                 availableTfs={availableTfs}
-                timeframe={activeRound?.timeframe ?? udTimeframe}
+                marketTf={activeRound?.timeframe ?? udTimeframe}
                 nowMs={nowMs}
                 height={isDesktop ? 350 : 300}
-                onSelectTf={setUdTimeframe}
+                onSelectMarketTf={setUdTimeframe}
                 onSelectRound={setUdSelectedEventId}
               />
             </>

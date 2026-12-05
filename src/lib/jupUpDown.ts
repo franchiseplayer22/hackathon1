@@ -30,15 +30,15 @@ export const UPDOWN_TF_MS: Record<UpDownTf, number> = {
 
 export const UPDOWN_COIN_META: Record<
   UpDownCoin,
-  { name: string; binanceSymbol?: string; hlCoin: string; decimals: number }
+  { name: string; binanceSymbol?: string; hlCoin: string; chainlinkSymbol: string; decimals: number }
 > = {
-  SOL:  { name: 'Solana',      binanceSymbol: 'SOLUSDT',  hlCoin: 'SOL',  decimals: 2 },
-  BTC:  { name: 'Bitcoin',     binanceSymbol: 'BTCUSDT',  hlCoin: 'BTC',  decimals: 2 },
-  ETH:  { name: 'Ethereum',    binanceSymbol: 'ETHUSDT',  hlCoin: 'ETH',  decimals: 2 },
-  HYPE: { name: 'Hyperliquid',                            hlCoin: 'HYPE', decimals: 3 },
-  BNB:  { name: 'BNB',         binanceSymbol: 'BNBUSDT',  hlCoin: 'BNB',  decimals: 2 },
-  XRP:  { name: 'XRP',         binanceSymbol: 'XRPUSDT',  hlCoin: 'XRP',  decimals: 4 },
-  DOGE: { name: 'Dogecoin',    binanceSymbol: 'DOGEUSDT', hlCoin: 'DOGE', decimals: 5 },
+  SOL:  { name: 'Solana',      binanceSymbol: 'SOLUSDT',  hlCoin: 'SOL',  chainlinkSymbol: 'sol/usd',  decimals: 2 },
+  BTC:  { name: 'Bitcoin',     binanceSymbol: 'BTCUSDT',  hlCoin: 'BTC',  chainlinkSymbol: 'btc/usd',  decimals: 2 },
+  ETH:  { name: 'Ethereum',    binanceSymbol: 'ETHUSDT',  hlCoin: 'ETH',  chainlinkSymbol: 'eth/usd',  decimals: 2 },
+  HYPE: { name: 'Hyperliquid',                            hlCoin: 'HYPE', chainlinkSymbol: 'hype/usd', decimals: 3 },
+  BNB:  { name: 'BNB',         binanceSymbol: 'BNBUSDT',  hlCoin: 'BNB',  chainlinkSymbol: 'bnb/usd',  decimals: 2 },
+  XRP:  { name: 'XRP',         binanceSymbol: 'XRPUSDT',  hlCoin: 'XRP',  chainlinkSymbol: 'xrp/usd',  decimals: 4 },
+  DOGE: { name: 'Dogecoin',    binanceSymbol: 'DOGEUSDT', hlCoin: 'DOGE', chainlinkSymbol: 'doge/usd', decimals: 5 },
 }
 
 export function isUpDownCoin(s: string): s is UpDownCoin {
@@ -234,6 +234,195 @@ export async function fetchUpDownSpotSeries(
   const livePrice = points.length > 0 ? points[points.length - 1].p : null
 
   return { points, priceToBeat, livePrice }
+}
+
+export type UpDownChartInterval = '1s' | '1m' | '5m' | '15m' | '1h' | '4h' | '1d'
+
+export const UPDOWN_CHART_INTERVALS: Array<{ id: UpDownChartInterval; label: string; sec: number }> = [
+  { id: '1s',  label: '1s',  sec: 1 },
+  { id: '1m',  label: '1m',  sec: 60 },
+  { id: '5m',  label: '5m',  sec: 300 },
+  { id: '15m', label: '15m', sec: 900 },
+  { id: '1h',  label: '1h',  sec: 3600 },
+  { id: '4h',  label: '4h',  sec: 14400 },
+  { id: '1d',  label: '1d',  sec: 86400 },
+]
+
+export interface UpDownCandle {
+  /** Unix timestamp in seconds. */
+  t: number
+  o: number
+  h: number
+  l: number
+  c: number
+}
+
+const CHART_IV_MS: Record<UpDownChartInterval, number> = {
+  '1s': 1_000,
+  '1m': 60_000,
+  '5m': 300_000,
+  '15m': 900_000,
+  '1h': 3_600_000,
+  '4h': 14_400_000,
+  '1d': 86_400_000,
+}
+
+const CHART_IV_LIMIT: Record<UpDownChartInterval, number> = {
+  '1s': 240,
+  '1m': 140,
+  '5m': 120,
+  '15m': 110,
+  '1h': 96,
+  '4h': 84,
+  '1d': 72,
+}
+
+/**
+ * Fetches OHLC candles for any independent Up/Down chart interval (1s, 1m, 5m, 15m, 1h, 4h, 1d).
+ * Uses Binance native 1s..1d klines for SOL/BTC/ETH/BNB/XRP/DOGE and Hyperliquid candleSnapshot for HYPE/fallback.
+ */
+export async function fetchUpDownCandles(
+  coin: UpDownCoin,
+  interval: UpDownChartInterval,
+  signal?: AbortSignal,
+): Promise<UpDownCandle[]> {
+  const meta = UPDOWN_COIN_META[coin]
+  const limit = CHART_IV_LIMIT[interval]
+
+  if (meta.binanceSymbol) {
+    try {
+      const url = `${BINANCE_DATA_API}/klines?symbol=${meta.binanceSymbol}&interval=${interval}&limit=${limit}`
+      const res = await fetch(url, { signal })
+      if (res.ok) {
+        const arr = (await res.json()) as unknown[][]
+        if (Array.isArray(arr) && arr.length > 0) {
+          const parsed = arr
+            .map((r) => ({
+              t: Math.floor(Number(r[0]) / 1000),
+              o: parseFloat(String(r[1])),
+              h: parseFloat(String(r[2])),
+              l: parseFloat(String(r[3])),
+              c: parseFloat(String(r[4])),
+            }))
+            .filter((k) => Number.isFinite(k.t) && Number.isFinite(k.c) && k.c > 0)
+          if (parsed.length > 0) return parsed
+        }
+      }
+    } catch {
+      // Fall through to Hyperliquid
+    }
+  }
+
+  // Hyperliquid fallback (also primary for HYPE): HL supports 1m..1d natively; for 1s we synthesize smooth 1s bars from recent 1m closes
+  try {
+    const hlInterval = interval === '1s' ? '1m' : interval
+    const nowMs = Date.now()
+    const lookbackMs = interval === '1s' ? 8 * 60_000 : CHART_IV_MS[interval] * limit
+    const res = await fetch(HL_INFO_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'candleSnapshot',
+        req: {
+          coin: meta.hlCoin,
+          interval: hlInterval,
+          startTime: Math.max(0, nowMs - lookbackMs),
+          endTime: nowMs,
+        },
+      }),
+      signal,
+    })
+    if (res.ok) {
+      const arr = (await res.json()) as Array<{ t: number; o: string; h: string; l: string; c: string }>
+      if (Array.isArray(arr) && arr.length > 0) {
+        const raw = arr
+          .map((k) => ({
+            t: Math.floor(Number(k.t) / 1000),
+            o: parseFloat(k.o),
+            h: parseFloat(k.h),
+            l: parseFloat(k.l),
+            c: parseFloat(k.c),
+          }))
+          .filter((k) => Number.isFinite(k.t) && Number.isFinite(k.c) && k.c > 0)
+
+        if (interval !== '1s' || raw.length < 2) return raw
+
+        // Expand recent 1m bars into smooth 1s seed bars so HYPE 1s mode starts filled with 180s of smooth data
+        const out: UpDownCandle[] = []
+        const tail = raw.slice(-4)
+        for (let i = 0; i < tail.length - 1; i++) {
+          const a = tail[i]
+          const b = tail[i + 1]
+          const dt = Math.max(1, Math.min(60, b.t - a.t))
+          for (let s = 0; s < dt; s++) {
+            const frac = s / dt
+            const p = a.c + (b.c - a.c) * frac
+            out.push({ t: a.t + s, o: p, h: p, l: p, c: p })
+          }
+        }
+        const last = tail[tail.length - 1]
+        out.push({ t: last.t, o: last.c, h: last.c, l: last.c, c: last.c })
+        return out
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  return []
+}
+
+/** Fetches the exact opening "Price to Beat" at windowStartMs. */
+export async function fetchPriceToBeat(
+  coin: UpDownCoin,
+  windowStartMs: number,
+  signal?: AbortSignal,
+): Promise<number | null> {
+  if (Date.now() < windowStartMs) return null
+  const meta = UPDOWN_COIN_META[coin]
+
+  if (meta.binanceSymbol) {
+    try {
+      const url = `${BINANCE_DATA_API}/klines?symbol=${meta.binanceSymbol}&interval=1m&startTime=${Math.floor(windowStartMs)}&limit=3`
+      const res = await fetch(url, { signal })
+      if (res.ok) {
+        const arr = (await res.json()) as unknown[][]
+        if (Array.isArray(arr) && arr.length > 0) {
+          const openPx = parseFloat(String(arr[0][1]))
+          if (Number.isFinite(openPx) && openPx > 0) return openPx
+        }
+      }
+    } catch {
+      // Fall through to Hyperliquid
+    }
+  }
+
+  try {
+    const res = await fetch(HL_INFO_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'candleSnapshot',
+        req: {
+          coin: meta.hlCoin,
+          interval: '1m',
+          startTime: Math.floor(windowStartMs),
+          endTime: Math.min(Date.now(), Math.floor(windowStartMs) + 5 * 60_000),
+        },
+      }),
+      signal,
+    })
+    if (res.ok) {
+      const arr = (await res.json()) as Array<{ o: string }>
+      if (Array.isArray(arr) && arr.length > 0) {
+        const openPx = parseFloat(arr[0].o)
+        if (Number.isFinite(openPx) && openPx > 0) return openPx
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+  return null
 }
 
 /** Fast live spot price tick for real-time 1–2s updates. */
