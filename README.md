@@ -8,6 +8,22 @@
 
 ---
 
+## How to Test (60-Second Judge Quickstart)
+
+1. **Explore live markets immediately (no sign-in required):**
+   - Open **[solhack-beta.vercel.app](https://solhack-beta.vercel.app)** to browse the live Solana Perps & Jupiter Prediction social feed.
+   - Open **Perps (`SOL`)** for the live TradingView chart, real-time L2 order book & trades tape, funding/OI metrics, and inline Jupiter Perps trade ticket.
+   - Click the **`Perps ▾`** switcher next to `SOL` → **`Up / Down`** to trade live `5M / 15M / 1H / 4H / 1D` Jupiter binary markets with a 60/120fps fluid price spline and live CLOB order book.
+   - Open **Predictions** or **Reels** to explore live multi-outcome & sports markets on Jupiter Prediction.
+2. **Sign in (Desktop or Mobile):**
+   - **Desktop / Phantom mobile browser:** Click **Continue with Solana wallet** (Phantom, Solflare, Backpack) or **Google / Email**.
+   - **Mobile Safari / Chrome (mobile-first PWA):** Tap **Continue with Email** or **Google** — Privy automatically provisions an embedded Solana wallet with zero extension setup.
+   - **Cross-device sync:** Pick a `@handle` and optionally link Email, Google, or an external Solana wallet in **Profile → Wallet** so the same account works seamlessly across desktop & mobile.
+3. **Execute on Solana mainnet (optional):**
+   - With a few dollars of SOL/USDC in the connected wallet, open any Jupiter Perps or Up/Down prediction trade directly from the ticket. Active `$5+` positions unlock posting & voting on the feed with verified on-chain entry and PnL.
+
+---
+
 ## What Makes yuso Different
 
 - **Unified Perps ↔ Live 5-Min Up/Down Terminal (`/perp/:coin`):**

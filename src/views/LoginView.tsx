@@ -46,12 +46,26 @@ function SolanaIcon({ color = '#000000' }: { color?: string }) {
   )
 }
 
+function isMobileWithoutSolanaProvider(): boolean {
+  if (typeof window === 'undefined') return false
+  const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '')
+  const w = window as unknown as Record<string, unknown>
+  const hasInjectedSolana = Boolean(
+    w.solana ||
+      (w.phantom as { solana?: unknown } | undefined)?.solana ||
+      w.solflare ||
+      w.backpack,
+  )
+  return isMobile && !hasInjectedSolana
+}
+
 export default function LoginView() {
   const navigate = useNavigate()
   const { login, authenticated, ready, user } = usePrivy()
   const username = useAuthStore((s) => s.username)
   const fetchingUsername = useAuthStore((s) => s.fetchingUsername)
   const fetchedForId = useAuthStore((s) => s.fetchedForId)
+  const preferEmailPrimary = isMobileWithoutSolanaProvider()
 
   useEffect(() => {
     if (!ready || !authenticated || !user?.id) return
@@ -177,16 +191,29 @@ export default function LoginView() {
             >
               <AppleIcon />
             </button>
-            <button
-              type="button"
-              aria-label="Continue with Email"
-              title="Continue with Email"
-              className="pressable"
-              onClick={() => login({ loginMethods: ['email'] })}
-              style={circleBtnStyle}
-            >
-              <Mail size={20} color="#FFFFFF" strokeWidth={1.8} />
-            </button>
+            {preferEmailPrimary ? (
+              <button
+                type="button"
+                aria-label="Continue with Solana wallet"
+                title="Continue with Solana wallet"
+                className="pressable"
+                onClick={() => login({ loginMethods: ['wallet'] })}
+                style={circleBtnStyle}
+              >
+                <SolanaIcon color="#FFFFFF" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                aria-label="Continue with Email"
+                title="Continue with Email"
+                className="pressable"
+                onClick={() => login({ loginMethods: ['email'] })}
+                style={circleBtnStyle}
+              >
+                <Mail size={20} color="#FFFFFF" strokeWidth={1.8} />
+              </button>
+            )}
             <button
               type="button"
               aria-label="Continue with Passkey"
@@ -215,11 +242,11 @@ export default function LoginView() {
             <div style={{ flex: 1, height: 1, backgroundColor: 'rgba(255, 255, 255, 0.14)' }} />
           </div>
 
-          {/* Primary white pill: Continue with Solana wallet */}
+          {/* Primary white pill: Solana wallet on desktop/in-app browser, Email on mobile Safari/Chrome */}
           <button
             type="button"
             className="pressable"
-            onClick={() => login({ loginMethods: ['wallet'] })}
+            onClick={() => login({ loginMethods: [preferEmailPrimary ? 'email' : 'wallet'] })}
             style={{
               width: '100%',
               height: 58,
@@ -239,8 +266,17 @@ export default function LoginView() {
               letterSpacing: -0.2,
             }}
           >
-            <SolanaIcon color="#000000" />
-            <span>Continue with Solana wallet</span>
+            {preferEmailPrimary ? (
+              <>
+                <Mail size={19} color="#000000" strokeWidth={2.2} />
+                <span>Continue with Email</span>
+              </>
+            ) : (
+              <>
+                <SolanaIcon color="#000000" />
+                <span>Continue with Solana wallet</span>
+              </>
+            )}
           </button>
 
           {/* Terms footer */}
