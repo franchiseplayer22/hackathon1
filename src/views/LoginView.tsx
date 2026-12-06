@@ -35,17 +35,11 @@ function AppleIcon() {
   )
 }
 
-function SolanaIcon() {
+function SolanaIcon({ color = '#000000' }: { color?: string }) {
   return (
-    <svg width={20} height={20} viewBox="0 0 397.7 311.7" aria-hidden="true">
-      <defs>
-        <linearGradient id="sol-login-grad" x1="360.88" y1="351.46" x2="141.21" y2="-69.29" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#00FFA3" />
-          <stop offset="1" stopColor="#DC1FFF" />
-        </linearGradient>
-      </defs>
+    <svg width={19} height={19} viewBox="0 0 397.7 311.7" aria-hidden="true" style={{ flexShrink: 0 }}>
       <path
-        fill="url(#sol-login-grad)"
+        fill={color}
         d="M64.6 237.9c2.4-2.4 5.7-3.8 9.2-3.8h317.4c5.8 0 8.7 7 4.6 11.1l-62.7 62.7c-2.4 2.4-5.7 3.8-9.2 3.8H6.5c-5.8 0-8.7-7-4.6-11.1l62.7-62.7zM64.6 3.8C67.1 1.4 70.4 0 73.8 0h317.4c5.8 0 8.7 7 4.6 11.1l-62.7 62.7c-2.4 2.4-5.7 3.8-9.2 3.8H6.5c-5.8 0-8.7-7-4.6-11.1L64.6 3.8zM333.1 120.1c-2.4-2.4-5.7-3.8-9.2-3.8H6.5c-5.8 0-8.7 7-4.6 11.1l62.7 62.7c2.4 2.4 5.7 3.8 9.2 3.8h317.4c5.8 0 8.7-7 4.6-11.1l-62.7-62.7z"
       />
     </svg>
@@ -161,7 +155,7 @@ export default function LoginView() {
 
         {/* Bottom auth controls */}
         <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-          {/* 4 circular auth providers: Google, Apple, Email, Solana Wallet */}
+          {/* 4 circular auth providers: Google, Apple, Email, Passkey */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
             <button
               type="button"
@@ -195,13 +189,13 @@ export default function LoginView() {
             </button>
             <button
               type="button"
-              aria-label="Continue with Solana Wallet"
-              title="Continue with Solana Wallet"
+              aria-label="Continue with Passkey"
+              title="Continue with Passkey"
               className="pressable"
-              onClick={() => login({ loginMethods: ['wallet'] })}
+              onClick={() => login({ loginMethods: ['passkey'] })}
               style={circleBtnStyle}
             >
-              <SolanaIcon />
+              <KeyRound size={20} color="#FFFFFF" strokeWidth={1.8} />
             </button>
           </div>
 
@@ -221,11 +215,11 @@ export default function LoginView() {
             <div style={{ flex: 1, height: 1, backgroundColor: 'rgba(255, 255, 255, 0.14)' }} />
           </div>
 
-          {/* Primary white pill: Create an account with passkey */}
+          {/* Primary white pill: Continue with Solana wallet */}
           <button
             type="button"
             className="pressable"
-            onClick={() => login({ loginMethods: ['passkey'] })}
+            onClick={() => login({ loginMethods: ['wallet'] })}
             style={{
               width: '100%',
               height: 58,
@@ -245,8 +239,8 @@ export default function LoginView() {
               letterSpacing: -0.2,
             }}
           >
-            <KeyRound size={20} color="#000000" strokeWidth={2.2} style={{ flexShrink: 0 }} />
-            <span>Create an account with passkey</span>
+            <SolanaIcon color="#000000" />
+            <span>Continue with Solana wallet</span>
           </button>
 
           {/* Terms footer */}
