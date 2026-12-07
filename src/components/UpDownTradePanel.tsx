@@ -10,6 +10,7 @@ import { fetchWalletBalances, type WalletBalances } from '@/lib/portfolio'
 import { ensureUsdcForBet, GAS_RESERVE_SOL } from '@/lib/jupSwap'
 import {
   buildBuyOrder,
+  buildClosePosition,
   executePredTx,
   fmtCents,
   MIN_ORDER_USD,
@@ -46,9 +47,11 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
   const { authenticated, login, connectWallet } = usePrivy()
   const wallet = useActiveSolanaWallet()
   const refreshPositions = usePositionStore((s) => s.refresh)
+  const predPositions = usePositionStore((s) => s.predPositions)
   const book = useUpDownStore((s) => s.book)
   const bookMarketId = useUpDownStore((s) => s.bookMarketId)
 
+  const [tradeMode, setTradeMode] = useState<'buy' | 'sell'>('buy')
   const [amountStr, setAmountStr] = useState('25')
   const [balances, setBalances] = useState<WalletBalances | null>(null)
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
@@ -61,7 +64,7 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
 
   useEffect(() => {
     setPhase({ kind: 'idle' })
-  }, [round?.eventId, side])
+  }, [round?.eventId, side, tradeMode])
 
   useEffect(() => {
     if (!wallet?.address) { setBalances(null); return }
@@ -73,6 +76,14 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
   const usdcBalance = balances?.usdc ?? null
   const spendableSolUsd = balances ? Math.max(0, balances.sol - GAS_RESERVE_SOL) * balances.solPrice : 0
   const totalSpendableUsd = balances ? balances.usdc + spendableSolUsd : null
+
+  const targetMarketIdForSell =
+    side === 'up'
+      ? round?.upMarket.marketId
+      : (round?.downMarket ?? round?.upMarket)?.marketId
+  const openPosition = predPositions.find(
+    (p) => p.marketId === targetMarketIdForSell && p.contracts > 0,
+  ) ?? null
 
   const activeBook = round && bookMarketId === round.upMarket.marketId ? book : null
   const amount = Math.max(0, parseFloat(amountStr) || 0)
@@ -161,6 +172,25 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
     }
   }
 
+  async function submitSell() {
+    if (!openPosition) return
+    if (!authenticated) { login(); return }
+    if (!wallet) { connectWallet(); return }
+    if (busy) return
+    try {
+      setPhase({ kind: 'signing' })
+      const built = await buildClosePosition(openPosition.pubkey, wallet.address)
+      const tx = VersionedTransaction.deserialize(Buffer.from(built.transaction, 'base64'))
+      const signed = await wallet.signTransaction(tx)
+      setPhase({ kind: 'submitting' })
+      const txid = await executePredTx(Buffer.from(signed.serialize()).toString('base64'), built.context)
+      setPhase({ kind: 'done', txid })
+      refreshPositions(wallet.address)
+    } catch (e) {
+      setPhase({ kind: 'error', message: e instanceof Error ? e.message : 'Close failed' })
+    }
+  }
+
   const buttonLabel = !round
     ? 'Loading live round…'
     : !authenticated
@@ -202,6 +232,44 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
         fontVariantNumeric: 'tabular-nums',
       }}
     >
+      {/* Buy / Sell Mode Toggle */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          gap: 4,
+          padding: 3,
+          background: '#0C0C10',
+          borderRadius: 10,
+          border: '1px solid #1C1C23',
+        }}
+      >
+        {(['buy', 'sell'] as const).map((m) => {
+          const on = tradeMode === m
+          return (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setTradeMode(m)}
+              style={{
+                height: 30,
+                borderRadius: 7,
+                border: 'none',
+                cursor: 'pointer',
+                background: on ? (m === 'buy' ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)') : 'transparent',
+                color: on ? (m === 'buy' ? UP_GREEN : DOWN_RED) : '#52525B',
+                fontSize: 12,
+                fontWeight: 700,
+                fontFamily: GEIST,
+                transition: 'background-color 120ms, color 120ms',
+              }}
+            >
+              {m === 'buy' ? 'Buy' : 'Sell'}
+            </button>
+          )
+        })}
+      </div>
+
       {/* Up / Down Segmented Toggle (same geometry as Long / Short) */}
       <div
         style={{
@@ -241,6 +309,113 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
           )
         })}
       </div>
+
+      {/* ── SELL MODE ── */}
+      {tradeMode === 'sell' && (
+        <>
+          {!openPosition ? (
+            <div
+              style={{
+                padding: '24px 0',
+                textAlign: 'center',
+                fontSize: 13,
+                color: '#52525B',
+              }}
+            >
+              No open {side === 'up' ? 'Up' : 'Down'} position
+            </div>
+          ) : (
+            <>
+              {/* Position summary */}
+              <div
+                style={{
+                  background: '#0B0B0F',
+                  border: '1px solid #1E1E26',
+                  borderRadius: 10,
+                  padding: '10px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  fontSize: 11.5,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#71717A' }}>Contracts</span>
+                  <span style={{ color: '#E4E4E7', fontWeight: 600 }}>{openPosition.contracts.toFixed(2)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#71717A' }}>Entry Price</span>
+                  <span style={{ color: '#E4E4E7', fontWeight: 600 }}>{fmtCents(openPosition.avgPx)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#71717A' }}>Current Value</span>
+                  <span style={{ color: '#E4E4E7', fontWeight: 600 }}>${openPosition.valueUsd.toFixed(2)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid #14141A' }}>
+                  <span style={{ color: '#71717A' }}>P&L</span>
+                  <span style={{
+                    color: openPosition.pnlUsd >= 0 ? UP_GREEN : DOWN_RED,
+                    fontWeight: 700,
+                  }}>
+                    {openPosition.pnlUsd >= 0 ? '+' : ''}{openPosition.pnlUsd.toFixed(2)} ({openPosition.pnlPct >= 0 ? '+' : ''}{openPosition.pnlPct.toFixed(1)}%)
+                  </span>
+                </div>
+              </div>
+
+              {/* Sell CTA */}
+              <button
+                type="button"
+                disabled={busy || !authenticated || !wallet}
+                onClick={submitSell}
+                className="pressable"
+                style={{
+                  width: '100%',
+                  height: 42,
+                  borderRadius: 10,
+                  border: 'none',
+                  cursor: busy ? 'not-allowed' : 'pointer',
+                  opacity: busy ? 0.5 : 1,
+                  background: DOWN_RED,
+                  color: '#fff',
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                  fontFamily: GEIST,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                }}
+              >
+                {!authenticated
+                  ? 'Sign in to trade'
+                  : !wallet
+                    ? 'Connect wallet'
+                    : phase.kind === 'signing'
+                      ? 'Confirm in wallet…'
+                      : phase.kind === 'submitting'
+                        ? 'Submitting…'
+                        : `Sell ${side === 'up' ? 'Up' : 'Down'} · ${openPosition.contracts.toFixed(2)} contracts`}
+              </button>
+            </>
+          )}
+
+          {/* Fill / Error Feedback (shared) */}
+          {phase.kind === 'done' && (
+            <div style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.35)', fontSize: 11.5, color: UP_GREEN, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span>Position closed</span>
+              <a href={`https://solscan.io/tx/${phase.txid}`} target="_blank" rel="noopener noreferrer" style={{ color: UP_GREEN, display: 'inline-flex', alignItems: 'center', gap: 3, textDecoration: 'none', fontWeight: 600 }}>
+                Solscan <ExternalLink size={11} />
+              </a>
+            </div>
+          )}
+          {phase.kind === 'error' && (
+            <div style={{ fontSize: 11.5, color: DOWN_RED, lineHeight: '15px' }}>{phase.message}</div>
+          )}
+        </>
+      )}
+
+      {/* ── BUY MODE ── */}
+      {tradeMode === 'buy' && <>
 
       {/* Mode + Round Countdown Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
@@ -550,6 +725,8 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
           </span>
         </div>
       </div>
+
+      </> /* end buy mode */}
     </div>
   )
 }
