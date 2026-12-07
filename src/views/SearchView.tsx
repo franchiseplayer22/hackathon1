@@ -1,29 +1,42 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, X } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { fetchEvents, searchEvents, yesProbability, type PredEvent } from '@/lib/jupPredict'
-import { ALL_PERP_COINS } from '@/lib/jupPerps'
+import { ALL_PERP_COINS, PERP_META, type PerpCoin } from '@/lib/jupPerps'
 import { COIN_LOGO } from '@/components/PostCard'
+import { searchUsers } from '@/lib/auth'
 
-interface MarketSearchResult { id: string; slug: string; title: string; imageUrl: string | null; probability: number | null; volume: number }
+interface MarketSearchResult {
+  id: string
+  slug: string
+  title: string
+  subtitle?: string | null
+  imageUrl: string | null
+  probability: number | null
+  volume: number
+  submarketCount: number
+}
 
-/** One row per event; tapping opens its leading open market. */
+/** One row per event; tapping opens its leading open market (or event). */
 function toResults(events: PredEvent[]): MarketSearchResult[] {
   return events.flatMap((e) => {
     const open = e.markets.filter((m) => m.status === 'open').sort((a, b) => yesProbability(b) - yesProbability(a))
-    if (open.length === 0) return []
+    const lead = open[0] ?? e.markets[0]
+    if (!lead && !e.title) return []
+    const slug = lead?.marketId || e.eventId
     return [{
       id: e.eventId,
-      slug: open[0].marketId,
-      title: open.length > 1 ? `${e.title} — ${open[0].title}` : e.title,
-      imageUrl: e.imageUrl,
-      probability: yesProbability(open[0]),
+      slug,
+      title: e.title || lead?.title || e.eventId,
+      subtitle: open.length > 1 && lead?.title && lead.title !== e.title ? lead.title : null,
+      imageUrl: e.imageUrl || lead?.imageUrl || null,
+      probability: lead ? yesProbability(lead) : null,
       volume: e.volumeUsd,
+      submarketCount: open.length,
     }]
   })
 }
-import { searchUsers } from '@/lib/auth'
 
 type Tab = 'markets' | 'users'
 
@@ -31,35 +44,60 @@ export default function SearchView() {
   const navigate = useNavigate()
   const [tab, setTab] = useState<Tab>('markets')
   const [params] = useSearchParams()
-  const [query, setQuery] = useState(params.get('q') ?? '')
+  const urlQuery = params.get('q') ?? ''
+  const [query, setQuery] = useState(urlQuery)
   const [markets, setMarkets] = useState<MarketSearchResult[]>([])
   const [trending, setTrending] = useState<MarketSearchResult[]>([])
   const [users, setUsers] = useState<{ username: string; address: string }[]>([])
   const [loading, setLoading] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const reqIdRef = useRef(0)
+
+  // Keep local input in sync when searching from the desktop header bar
+  useEffect(() => {
+    setQuery(urlQuery)
+  }, [urlQuery])
 
   useEffect(() => {
-    fetchEvents({ filter: 'trending', end: 15 }).then((e) => setTrending(toResults(e))).catch(() => {})
+    fetchEvents({ filter: 'trending', end: 20 }).then((e) => setTrending(toResults(e))).catch(() => {})
   }, [])
+
+  const matchedPerps: PerpCoin[] = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return []
+    return ALL_PERP_COINS.filter((coin) => {
+      const name = PERP_META[coin]?.name.toLowerCase() ?? ''
+      return coin.toLowerCase().includes(q) || name.includes(q)
+    })
+  }, [query])
 
   useEffect(() => {
     clearTimeout(timer.current)
-    if (!query.trim()) { setMarkets([]); setUsers([]); return }
+    const trimmed = query.trim()
+    if (!trimmed) {
+      reqIdRef.current++
+      setMarkets([])
+      setUsers([])
+      setLoading(false)
+      return
+    }
+    const reqId = ++reqIdRef.current
+    setLoading(true)
     timer.current = setTimeout(async () => {
-      setLoading(true)
       try {
         if (tab === 'markets') {
-          const res = await searchEvents(query).catch(() => [])
-          setMarkets(toResults(res))
+          const res = await searchEvents(trimmed, 25).catch(() => [])
+          if (reqIdRef.current === reqId) setMarkets(toResults(res))
         } else {
-          const res = await searchUsers(query).catch(() => [])
-          setUsers(res)
+          const res = await searchUsers(trimmed).catch(() => [])
+          if (reqIdRef.current === reqId) setUsers(res)
         }
       } finally {
-        setLoading(false)
+        if (reqIdRef.current === reqId) setLoading(false)
       }
-    }, 350)
+    }, 240)
+    return () => clearTimeout(timer.current)
   }, [query, tab])
 
   return (
@@ -136,6 +174,30 @@ export default function SearchView() {
               </div>
             </div>
           )}
+          {query && matchedPerps.length > 0 && (
+            <div style={{ padding: '12px 16px 8px', borderBottom: `1px solid ${C.divider}` }}>
+              <div className="trade-label" style={{ marginBottom: 8 }}>Perps & Up/Down</div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {matchedPerps.map((coin) => (
+                  <button
+                    key={coin}
+                    type="button"
+                    onClick={() => navigate(`/perp/${coin}`)}
+                    className="pressable"
+                    style={{
+                      height: 36, padding: '0 12px', borderRadius: 12,
+                      background: '#0D0D10', border: `1px solid ${C.divider}`,
+                      display: 'inline-flex', alignItems: 'center', gap: 7,
+                      color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+                    }}
+                  >
+                    {COIN_LOGO[coin] && <img src={COIN_LOGO[coin]} alt={coin} style={{ width: 17, height: 17, borderRadius: '50%', objectFit: 'cover' }} />}
+                    <span>{coin}-PERP</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {!query && trending.length > 0 && (
             <div className="trade-label" style={{ padding: '12px 16px 4px' }}>Trending on Jupiter</div>
           )}
@@ -148,16 +210,21 @@ export default function SearchView() {
             >
               {m.imageUrl && <img src={m.imageUrl} alt="" style={{ width: 42, height: 42, borderRadius: 8, objectFit: 'cover', flexShrink: 0 }} />}
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 14, color: '#fff', marginBottom: 3 }} className="line-clamp-2">{m.title}</div>
-                <div style={{ fontSize: 12.5, color: C.secondary }}>
-                  {m.probability != null ? `${Math.round(m.probability * 100)}%` : ''}
-                  {m.probability != null && m.volume > 0 ? ' · ' : ''}
-                  {m.volume > 0 ? `${m.volume >= 1e6 ? `$${(m.volume / 1e6).toFixed(1)}M` : `$${(m.volume / 1000).toFixed(0)}k`} Vol` : ''}
+                <div style={{ fontSize: 14, color: '#fff', fontWeight: 500, marginBottom: 3 }} className="line-clamp-2">{m.title}</div>
+                <div style={{ fontSize: 12.5, color: C.secondary, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  {m.subtitle && <span style={{ color: '#A1A1AA' }}>{m.subtitle}</span>}
+                  {m.probability != null && (
+                    <span style={{ color: '#EDEDF0', fontWeight: 600 }}>{Math.round(m.probability * 100)}%</span>
+                  )}
+                  {m.submarketCount > 1 && <span>· {m.submarketCount} outcomes</span>}
+                  {m.volume > 0 && (
+                    <span>· {m.volume >= 1e6 ? `$${(m.volume / 1e6).toFixed(1)}M` : `$${(m.volume / 1000).toFixed(0)}k`} Vol</span>
+                  )}
                 </div>
               </div>
             </button>
           ))}
-          {!loading && query && markets.length === 0 && (
+          {!loading && query && markets.length === 0 && matchedPerps.length === 0 && (
             <div style={{ padding: 40, textAlign: 'center', color: C.secondary, fontSize: 14 }}>No markets found.</div>
           )}
         </div>

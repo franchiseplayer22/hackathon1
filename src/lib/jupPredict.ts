@@ -213,7 +213,7 @@ export async function fetchEvents(opts: {
 }
 
 export async function searchEvents(query: string, limit = 20, signal?: AbortSignal): Promise<PredEvent[]> {
-  const q = new URLSearchParams({ query, limit: String(limit) })
+  const q = new URLSearchParams({ query: query.trim(), limit: String(limit), includeMarkets: 'true' })
   const j = await call<{ data?: any[] }>(`/events/search?${q}`, { signal })
   return (j.data ?? []).map(parseEvent)
 }
