@@ -10,6 +10,7 @@ import { CURATED_BOARDS } from '@/constants/boards'
 import { MIN_POSITION_USD, canPost } from '@/lib/postGate'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
+import MadLibComposer from '@/madlib/MadLibComposer'
 
 interface Props {
   boardSlug?: string
@@ -21,6 +22,8 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
   const [body, setBody] = useState('')
   const [board, setBoard] = useState(initialBoard ?? 'misc')
   const [submitting, setSubmitting] = useState(false)
+  // Hackathon feature: compose a Mad Lib market instead of a post.
+  const [mode, setMode] = useState<'post' | 'market'>('post')
   const username = useAuthStore((s) => s.username)
   const addPost = useFeedStore((s) => s.addPost)
   const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
@@ -101,13 +104,29 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
         onClick={(e) => e.stopPropagation()}
       >
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
-          <span style={{ fontSize: 16, fontWeight: 600, color: '#fff' }}>New post</span>
+          <div style={{ display: 'flex', padding: 3, borderRadius: 999, background: '#0E0E10', border: `1px solid ${C.divider}` }}>
+            {(['post', 'market'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMode(m)}
+                style={{
+                  border: 'none', cursor: 'pointer', borderRadius: 999, padding: '6px 14px', fontSize: 13.5, fontWeight: 600,
+                  fontFamily: 'inherit', background: mode === m ? '#fff' : 'transparent', color: mode === m ? '#000' : C.secondary,
+                }}
+              >
+                {m === 'post' ? 'Post' : 'Mad Lib market'}
+              </button>
+            ))}
+          </div>
           <button onClick={onClose} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer' }}>
             <X size={20} color={C.secondary} />
           </button>
         </div>
 
-        {!unlocked ? (
+        {mode === 'market' ? (
+          <MadLibComposer onClose={onClose} />
+        ) : !unlocked ? (
           <div style={{ textAlign: 'center', padding: '18px 8px 6px' }}>
             <div style={{
               width: 48, height: 48, borderRadius: 24, margin: '0 auto 12px',

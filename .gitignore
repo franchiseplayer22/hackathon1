@@ -2,3 +2,6 @@ node_modules/
 dist/
 .env
 tsconfig.tsbuildinfo
+
+# Mad Lib markets: local house key + deploy state (never commit)
+.secrets/
