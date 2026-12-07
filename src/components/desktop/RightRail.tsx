@@ -242,48 +242,7 @@ export default function RightRail() {
         <InlineMarketTradePanel key={marketForPanel.marketId} market={marketForPanel} />
       )}
 
-      {/* On /market/*: Live Predictions quick-switch */}
-      {isMarketPage && predRows.length > 0 && (
-        <div className="rail-card">
-          <div className="rail-title">
-            <span>Live Predictions</span>
-            <button
-              type="button"
-              onClick={() => navigate('/search')}
-              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#71767B' }}
-            >
-              All ↗
-            </button>
-          </div>
-          {predRows.slice(0, 4).map((row) => (
-            <div
-              key={row.eventId}
-              className="rail-row"
-              onClick={() => navigate(`/market/${row.marketId}`)}
-            >
-              {row.imageUrl
-                ? <img src={row.imageUrl} alt="" className="rail-icon" style={{ borderRadius: 8 }} />
-                : <div className="rail-icon" style={{ background: '#16181C', borderRadius: 8 }} />}
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#E7E9EA', lineHeight: '17px' }} className="line-clamp-2">
-                  {row.title}
-                </div>
-              </div>
-              <div
-                style={{
-                  flexShrink: 0, padding: '3px 9px', borderRadius: 999,
-                  border: '1px solid rgba(0, 200, 5, 0.5)',
-                  color: '#00C805', fontSize: 12, fontWeight: 700, fontFamily: GEIST,
-                }}
-              >
-                {Math.round(row.prob * 100)}%
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Biggest Prints with 24h / 7d toggle */}
+      {/* Biggest Prints with 24h / 7d toggle — shown first */}
       <RailCard
         title="Biggest prints"
         rightSlot={
@@ -312,6 +271,47 @@ export default function RightRail() {
       />
 
       {!isMarketPage && <RailCard title="Fresh rekt" items={rekt} />}
+
+      {/* Live Predictions — below Biggest Prints */}
+      {isMarketPage && predRows.length > 0 && (
+        <div className="rail-card">
+          <div className="rail-title">
+            <span>Live Predictions</span>
+            <button
+              type="button"
+              onClick={() => navigate('/search')}
+              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#71767B' }}
+            >
+              All ↗
+            </button>
+          </div>
+          {predRows.slice(0, 4).map((row) => (
+            <div
+              key={row.eventId}
+              className="rail-row"
+              onClick={() => navigate(`/market/${row.marketId}`)}
+            >
+              {row.imageUrl
+                ? <img src={row.imageUrl} alt="" className="rail-icon" style={{ borderRadius: 8 }} />
+                : <div className="rail-icon" style={{ background: '#16181C', borderRadius: 8 }} />}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 500, color: '#E7E9EA', lineHeight: '17px' }} className="line-clamp-2">
+                  {row.title}
+                </div>
+              </div>
+              <div
+                style={{
+                  flexShrink: 0, padding: '3px 9px', borderRadius: 999,
+                  border: '1px solid rgba(0, 200, 5, 0.5)',
+                  color: '#00C805', fontSize: 12, fontWeight: 600, fontFamily: GEIST,
+                }}
+              >
+                {Math.round(row.prob * 100)}%
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="rail-sub" style={{ padding: '0 16px', lineHeight: '17px', fontSize: 12.5 }}>
         Trades routed through Jupiter. Not financial advice.

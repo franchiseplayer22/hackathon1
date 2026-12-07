@@ -12,6 +12,7 @@ import {
   buildBuyOrder,
   buildClosePosition,
   executePredTx,
+  sendSignedToRpc,
   fmtCents,
   MIN_ORDER_USD,
   simulateBuyLiquidity,
@@ -182,10 +183,18 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
       const built = await buildClosePosition(openPosition.pubkey, wallet.address)
       const tx = VersionedTransaction.deserialize(Buffer.from(built.transaction, 'base64'))
       const signed = await wallet.signTransaction(tx)
+      const signedBytes = signed.serialize()
       setPhase({ kind: 'submitting' })
-      const txid = await executePredTx(Buffer.from(signed.serialize()).toString('base64'), built.context)
+      let txid: string
+      if (built.context) {
+        txid = await executePredTx(Buffer.from(signedBytes).toString('base64'), built.context)
+      } else {
+        txid = await sendSignedToRpc(signedBytes)
+      }
       setPhase({ kind: 'done', txid })
       refreshPositions(wallet.address)
+      setTimeout(() => refreshPositions(wallet.address), 5_000)
+      setTimeout(() => refreshPositions(wallet.address), 12_000)
     } catch (e) {
       setPhase({ kind: 'error', message: e instanceof Error ? e.message : 'Close failed' })
     }

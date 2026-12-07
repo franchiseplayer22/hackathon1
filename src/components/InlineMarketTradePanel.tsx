@@ -11,6 +11,7 @@ import {
   buildBuyOrder,
   buildClosePosition,
   executePredTx,
+  sendSignedToRpc,
   fetchOrderbook,
   fmtCents,
   MIN_ORDER_USD,
@@ -57,7 +58,7 @@ function Row({ label, value, color }: { label: string; value: string; color?: st
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
       <span style={{ color: '#71767B' }}>{label}</span>
-      <span style={{ color: color ?? '#EDEDF0', fontFamily: GEIST, fontWeight: 500 }}>{value}</span>
+      <span style={{ color: color ?? '#EDEDF0', fontFamily: GEIST, fontWeight: 400 }}>{value}</span>
     </div>
   )
 }
@@ -159,12 +160,21 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
     try {
       setPhase({ kind: 'signing' })
       const built = await buildClosePosition(openPosition.pubkey, wallet.address)
-      const tx = VersionedTransaction.deserialize(Buffer.from(built.transaction, 'base64'))
+      const serializedTx = Buffer.from(built.transaction, 'base64')
+      const tx = VersionedTransaction.deserialize(serializedTx)
       const signed = await wallet.signTransaction(tx)
+      const signedBytes = signed.serialize()
       setPhase({ kind: 'submitting' })
-      const txid = await executePredTx(Buffer.from(signed.serialize()).toString('base64'), built.context)
+      let txid: string
+      if (built.context) {
+        txid = await executePredTx(Buffer.from(signedBytes).toString('base64'), built.context)
+      } else {
+        txid = await sendSignedToRpc(signedBytes)
+      }
       setPhase({ kind: 'done', txid })
-      setTimeout(() => refreshPositions(wallet.address), 4_000)
+      refreshPositions(wallet.address)
+      setTimeout(() => refreshPositions(wallet.address), 5_000)
+      setTimeout(() => refreshPositions(wallet.address), 12_000)
     } catch (e) {
       setPhase({ kind: 'error', message: e instanceof Error ? e.message : 'Close failed' })
     }
@@ -197,7 +207,18 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
   const buyDisabled = busy || (authenticated && !!wallet && (belowMin || insufficientBalance || !open || blockedByLiquidity))
 
   return (
-    <div className="rail-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div
+      className="rail-card"
+      style={{
+        padding: 14,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+        fontFamily: GEIST,
+        fontWeight: 400,
+        fontSize: 13,
+      }}
+    >
       {/* Buy / Sell toggle */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, padding: 3, background: '#0C0C10', borderRadius: 10, border: `1px solid ${C.divider}` }}>
         {(['buy', 'sell'] as const).map((m) => {
@@ -211,7 +232,7 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
                 height: 30, borderRadius: 7, border: 'none', cursor: 'pointer',
                 background: on ? (m === 'buy' ? 'rgba(21,153,78,0.18)' : 'rgba(201,59,68,0.18)') : 'transparent',
                 color: on ? (m === 'buy' ? YES_COLOR : NO_COLOR) : '#52525B',
-                fontSize: 12.5, fontWeight: 700, fontFamily: GEIST,
+                fontSize: 12.5, fontWeight: 600, fontFamily: GEIST,
                 transition: 'all 120ms',
               }}
             >
@@ -238,7 +259,7 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
                   disabled={busy}
                   style={{
                     flex: 1, height: 40, borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit',
-                    fontSize: 13.5, fontWeight: 700,
+                    fontSize: 13.5, fontWeight: 600,
                     border: on ? `1px solid ${col}` : `1px solid ${C.divider}`,
                     background: on ? col : 'transparent',
                     color: on ? '#fff' : '#71767B',
@@ -344,7 +365,7 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
       {/* Buy done */}
       {tradeMode === 'buy' && phase.kind === 'done' && (
         <div style={{ textAlign: 'center', padding: '12px 0' }}>
-          <div style={{ fontSize: 16, fontWeight: 700, color: sideColor }}>Order placed</div>
+          <div style={{ fontSize: 16, fontWeight: 600, color: sideColor }}>Order placed</div>
           <a
             href={`https://solscan.io/tx/${phase.txid}`}
             target="_blank"
@@ -375,7 +396,7 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 11px', background: '#0B0B0E', borderRadius: 10, border: `1px solid ${C.divider}`, fontSize: 12.5 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: '#71767B' }}>Side</span>
-                  <span style={{ fontWeight: 700, color: openPosition.isYes ? YES_COLOR : NO_COLOR }}>
+                  <span style={{ fontWeight: 600, color: openPosition.isYes ? YES_COLOR : NO_COLOR }}>
                     {openPosition.isYes ? outcomes[0] : outcomes[1]}
                   </span>
                 </div>
@@ -389,7 +410,7 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 5, borderTop: '1px solid #18181F' }}>
                   <span style={{ color: '#71767B' }}>P&L</span>
-                  <span style={{ fontWeight: 700, color: openPosition.pnlUsd >= 0 ? '#00C805' : NO_COLOR }}>
+                  <span style={{ fontWeight: 600, color: openPosition.pnlUsd >= 0 ? '#00C805' : NO_COLOR }}>
                     {openPosition.pnlUsd >= 0 ? '+' : ''}{fmtUsd(openPosition.pnlUsd)}
                     {Number.isFinite(openPosition.pnlPct) ? ` (${openPosition.pnlPct >= 0 ? '+' : ''}${Math.round(openPosition.pnlPct)}%)` : ''}
                   </span>
@@ -397,7 +418,7 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
               </div>
 
               {phase.kind === 'done' ? (
-                <div style={{ padding: '10px 0', textAlign: 'center', fontSize: 13.5, color: '#00C805', fontWeight: 700 }}>
+                <div style={{ padding: '10px 0', textAlign: 'center', fontSize: 13.5, color: '#00C805', fontWeight: 600 }}>
                   Position closed ✓
                   <a
                     href={`https://solscan.io/tx/${phase.txid}`}
