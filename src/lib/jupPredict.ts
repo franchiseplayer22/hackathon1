@@ -736,7 +736,11 @@ export async function executePredTx(signedTxBase64: string, context?: unknown): 
   return j.signature
 }
 
-const SOLANA_RPC = (import.meta.env.VITE_SOLANA_RPC_URL ?? '').trim() || 'https://api.mainnet-beta.solana.com'
+const SOLANA_RPC =
+  (import.meta.env.VITE_SOLANA_RPC_URL ?? '').trim() ||
+  (typeof window !== 'undefined' && !import.meta.env.DEV
+    ? `${window.location.origin}/api/rpc`
+    : 'https://solana-rpc.publicnode.com')
 
 /** Claims have no /execute context, so they go straight to an RPC. Returns the tx signature. */
 export async function sendSignedToRpc(signedTx: Uint8Array): Promise<string> {

@@ -5,7 +5,11 @@
 import { fetchJupPositions, fetchMarketStats, USDC_MINT, type JupPerpPosition } from '@/lib/jupPerps'
 import { fetchPredPositions, type PredPosition } from '@/lib/jupPredict'
 
-export const SOLANA_RPC = (import.meta.env.VITE_SOLANA_RPC_URL ?? '').trim() || 'https://api.mainnet-beta.solana.com'
+export const SOLANA_RPC =
+  (import.meta.env.VITE_SOLANA_RPC_URL ?? '').trim() ||
+  (typeof window !== 'undefined' && !import.meta.env.DEV
+    ? `${window.location.origin}/api/rpc`
+    : 'https://solana-rpc.publicnode.com')
 
 let connPromise: Promise<import('@solana/web3.js').Connection> | null = null
 export function getConnection() {
@@ -41,7 +45,11 @@ export interface WalletBalances {
 
 /** SOL + USDC token amounts and combined USD value held in a Solana wallet. */
 export async function fetchWalletBalances(address: string): Promise<WalletBalances> {
-  const [{ PublicKey }, conn, px] = await Promise.all([import('@solana/web3.js'), getConnection(), solPriceUsd()])
+  const [{ PublicKey }, conn, px] = await Promise.all([
+    import('@solana/web3.js'),
+    getConnection(),
+    solPriceUsd().catch(() => 150),
+  ])
   const owner = new PublicKey(address)
   const [lamports, usdc] = await Promise.all([
     conn.getBalance(owner).catch(() => 0),
