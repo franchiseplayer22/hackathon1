@@ -60,6 +60,10 @@ function usdToSliderPos(usd: number, min: number, max: number): number {
   return Math.round(Math.max(0, Math.min(1, t)) * SLIDER_STEPS)
 }
 
+const NO_THESIS_KEY = 'yuso_no_thesis'
+function getNoThesis() { try { return localStorage.getItem(NO_THESIS_KEY) === '1' } catch { return false } }
+function setNoThesis(v: boolean) { try { localStorage.setItem(NO_THESIS_KEY, v ? '1' : '0') } catch {} }
+
 function Row({ label, value, color }: { label: string; value: string; color?: string }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
@@ -78,6 +82,13 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
   const addPost = useFeedStore((s) => s.addPost)
   const marketEvent = useMarketViewStore((s) => s.event)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const [noThesis, setNoThesisState] = useState(getNoThesis)
+
+  function toggleNoThesis() {
+    const next = !noThesis
+    setNoThesisState(next)
+    setNoThesis(next)
+  }
 
   const [tradeMode, setTradeMode] = useState<TradeMode>('buy')
   const [isYes, setIsYes] = useState(true)
@@ -145,6 +156,7 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
     if (!authenticated) { login(); return }
     if (!wallet) { connectWallet(); return }
     if (belowMin || insufficientBalance || !open || blockedByLiquidity || busy) return
+    if (noThesis) { executeBuy(''); return }
     setPhase({ kind: 'compose', draft: '', withPost: false })
     setTimeout(() => textareaRef.current?.focus(), 80)
   }
@@ -362,6 +374,32 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
               Skip
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={toggleNoThesis}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              width: '100%', background: 'none', border: 'none', cursor: 'pointer',
+              padding: '2px 0', fontFamily: GEIST,
+            }}
+          >
+            <span style={{ fontSize: 11.5, color: '#52525B' }}>Don't ask again (No thesis)</span>
+            <div style={{
+              width: 28, height: 16, borderRadius: 999,
+              background: noThesis ? '#fff' : '#2A2A35',
+              border: `1px solid ${noThesis ? '#fff' : '#3A3A46'}`,
+              position: 'relative', transition: 'background 150ms', flexShrink: 0,
+            }}>
+              <div style={{
+                position: 'absolute', top: 2,
+                left: noThesis ? 12 : 2,
+                width: 10, height: 10, borderRadius: '50%',
+                background: noThesis ? '#000' : '#52525B',
+                transition: 'left 150ms',
+              }} />
+            </div>
+          </button>
         </div>
       )}
 
@@ -474,6 +512,34 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
           {phase.kind === 'error' && (
             <div style={{ fontSize: 11.5, color: NO_COLOR, lineHeight: '15px' }}>{phase.message}</div>
           )}
+
+          {/* No thesis toggle */}
+          <button
+            type="button"
+            onClick={toggleNoThesis}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              width: '100%', background: 'none', border: 'none', cursor: 'pointer',
+              padding: '2px 0', fontFamily: GEIST,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#52525B' }}>No thesis</span>
+            <div style={{
+              width: 32, height: 18, borderRadius: 999,
+              background: noThesis ? '#fff' : '#2A2A35',
+              border: `1px solid ${noThesis ? '#fff' : '#3A3A46'}`,
+              position: 'relative', transition: 'background 150ms',
+              flexShrink: 0,
+            }}>
+              <div style={{
+                position: 'absolute', top: 2,
+                left: noThesis ? 15 : 2,
+                width: 12, height: 12, borderRadius: '50%',
+                background: noThesis ? '#000' : '#52525B',
+                transition: 'left 150ms',
+              }} />
+            </div>
+          </button>
 
           <button
             type="button"
