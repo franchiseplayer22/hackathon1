@@ -6,6 +6,7 @@ import PostComposer from './PostComposer'
 import DesktopShell from './desktop/DesktopShell'
 import TradeSheet from './TradeSheet'
 import PredictSheet from './PredictSheet'
+import DepositModal from './DepositModal'
 
 const TABS = [
   { path: '/feed',          icon: Home,         label: 'Feed' },
@@ -26,6 +27,7 @@ export default function Shell() {
       {composerOpen && <PostComposer boardSlug={composerBoard} onClose={closeComposer} />}
       <TradeSheet />
       <PredictSheet />
+      <DepositModal />
     </>
   )
 }

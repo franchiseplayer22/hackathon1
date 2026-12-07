@@ -5,6 +5,7 @@ import { ExternalLink } from 'lucide-react'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { usePositionStore } from '@/stores/usePositionStore'
 import { useUpDownStore } from '@/stores/useUpDownStore'
+import { useDepositModalStore } from '@/stores/useDepositModalStore'
 import { fetchUsdcBalance } from '@/lib/portfolio'
 import {
   buildBuyOrder,
@@ -493,10 +494,29 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
             {liq ? fmtUsd(liq.totalAvailableUsd) : '—'}
           </span>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid #14141A' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px solid #14141A' }}>
           <span style={{ color: '#71717A' }}>Available USDC</span>
-          <span style={{ color: '#E4E4E7', fontWeight: 500 }}>
-            {usdcBalance != null ? fmtUsd(usdcBalance) : '—'}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ color: '#E4E4E7', fontWeight: 500 }}>
+              {usdcBalance != null ? fmtUsd(usdcBalance) : '—'}
+            </span>
+            <button
+              type="button"
+              onClick={() => useDepositModalStore.getState().open('USDC')}
+              style={{
+                background: 'rgba(255,255,255,0.08)',
+                border: 'none',
+                borderRadius: 999,
+                padding: '1px 7px',
+                color: '#FFFFFF',
+                fontSize: 10.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                fontFamily: GEIST,
+              }}
+            >
+              + Deposit
+            </button>
           </span>
         </div>
       </div>

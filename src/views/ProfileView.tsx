@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { usePrivy } from '@privy-io/react-auth'
-import { LogOut, User } from 'lucide-react'
+import { LogOut, User, QrCode } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { usePositionStore } from '@/stores/usePositionStore'
 import { useVoteStore } from '@/stores/useVoteStore'
+import { useDepositModalStore } from '@/stores/useDepositModalStore'
 import { computeUserTier, formatTierPnl } from '@/lib/tiers'
 import { TierUsername, TierIcon } from '@/components/TierBadge'
 import PostCard from '@/components/PostCard'
@@ -43,6 +44,7 @@ export default function ProfileView() {
   const netPnl = usePositionStore((s) => s.totalPnlUsd)
   const resolvedCount = usePositionStore((s) => s.resolvedCount)
   const getLikesByUser = useVoteStore((s) => s.getLikesByUser)
+  const openDeposit = useDepositModalStore((s) => s.open)
 
   const myPosts = posts
     .filter((p) => !p.replyTo && p.posterId?.toLowerCase() === username?.toLowerCase())
@@ -105,18 +107,33 @@ export default function ProfileView() {
               : <User size={28} color={C.secondary} />
             }
           </div>
-          {walletUsd != null && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button
-              onClick={() => setTab('wallet')}
+              type="button"
+              onClick={() => openDeposit('SOL')}
+              className="pressable"
               style={{
-                background: '#15151A', border: '1px solid #2A2A34', borderRadius: 999,
-                padding: '6px 12px', color: '#fff', fontSize: 13, fontWeight: 600,
+                background: '#FFFFFF', border: 'none', borderRadius: 999,
+                padding: '6px 12px', color: '#000000', fontSize: 12.5, fontWeight: 700,
                 fontFamily: "'Geist', system-ui, sans-serif", cursor: 'pointer',
+                display: 'inline-flex', alignItems: 'center', gap: 5,
               }}
             >
-              ${walletUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              <QrCode size={13} strokeWidth={2.3} /> Deposit
             </button>
-          )}
+            {walletUsd != null && (
+              <button
+                onClick={() => setTab('wallet')}
+                style={{
+                  background: '#15151A', border: '1px solid #2A2A34', borderRadius: 999,
+                  padding: '6px 12px', color: '#fff', fontSize: 13, fontWeight: 600,
+                  fontFamily: "'Geist', system-ui, sans-serif", cursor: 'pointer',
+                }}
+              >
+                ${walletUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </button>
+            )}
+          </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>

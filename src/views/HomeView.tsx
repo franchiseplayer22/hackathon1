@@ -1,6 +1,6 @@
 import { Fragment, useState, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ChevronDown, Plus, Hash } from 'lucide-react'
+import { ChevronDown, Plus, Hash, QrCode } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { CURATED_BOARDS } from '@/constants/boards'
 import PostCard from '@/components/PostCard'
@@ -12,6 +12,7 @@ import { rankAndFilterPosts } from '@/lib/ranking'
 import { postHasPosition } from '@/lib/postGate'
 import { useIsDesktop, useIsCompactSidebar } from '@/lib/useIsDesktop'
 import { useComposerStore } from '@/stores/useComposerStore'
+import { useDepositModalStore } from '@/stores/useDepositModalStore'
 
 type Channel =
   | { kind: 'feed'; id: 'foryou' | 'tracked' }
@@ -34,6 +35,7 @@ export default function HomeView() {
     else { setFeedId(c.id); setParams({}) }
   }
   const showComposer = useComposerStore((s) => s.show)
+  const openDeposit = useDepositModalStore((s) => s.open)
 
   const posts = useFeedStore((s) => s.posts)
   const loading = useFeedStore((s) => s.loading)
@@ -101,8 +103,11 @@ export default function HomeView() {
           </div>
         )}
         {!(isDesktop && !isCompactSidebar && channel.kind === 'board') && <div style={{
-          display: 'flex', overflowX: 'auto', scrollbarWidth: 'none',
+          display: 'flex', alignItems: 'center',
           borderBottom: `1px solid ${C.divider}`,
+        }}>
+        <div style={{
+          display: 'flex', overflowX: 'auto', scrollbarWidth: 'none', flex: 1, minWidth: 0,
           paddingLeft: 4, paddingRight: 4,
         }}>
           {/* For you tab */}
@@ -177,6 +182,36 @@ export default function HomeView() {
               </button>
             )
           })}
+        </div>
+        {!isDesktop && (
+          <button
+            type="button"
+            onClick={() => openDeposit('SOL')}
+            title="Deposit Solana (QR)"
+            aria-label="Deposit Solana"
+            className="pressable"
+            style={{
+              flexShrink: 0,
+              marginRight: 10,
+              marginLeft: 4,
+              height: 28,
+              padding: '0 10px',
+              borderRadius: 999,
+              border: '1px solid rgba(255,255,255,0.16)',
+              backgroundColor: '#16161B',
+              color: '#FFFFFF',
+              fontSize: 12,
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              cursor: 'pointer',
+            }}
+          >
+            <QrCode size={12} strokeWidth={2.2} />
+            <span>Deposit</span>
+          </button>
+        )}
         </div>}
       </div>
 

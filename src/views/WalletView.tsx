@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePrivy } from '@privy-io/react-auth'
 import { VersionedTransaction } from '@solana/web3.js'
-import { Wallet, Copy, Check, ExternalLink, RefreshCw, Mail } from 'lucide-react'
+import { Wallet, Copy, Check, ExternalLink, RefreshCw, Mail, QrCode } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { usePositionStore, isLivePred } from '@/stores/usePositionStore'
 import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
+import { useDepositModalStore } from '@/stores/useDepositModalStore'
 import { COIN_LOGO } from '@/components/PostCard'
 import { MIN_POSITION_USD, canPost } from '@/lib/postGate'
 import {
@@ -45,6 +46,7 @@ export default function WalletView({ embedded = false }: { embedded?: boolean })
   const { authenticated, user, linkEmail, linkGoogle, linkWallet } = usePrivy()
   const solWallet = useActiveSolanaWallet()
   const openTrade = useTradeSheetStore((s) => s.open)
+  const openDeposit = useDepositModalStore((s) => s.open)
 
   const username = useAuthStore((s) => s.username)
   const settlePositionPosts = useFeedStore((s) => s.settlePositionPosts)
@@ -223,10 +225,31 @@ export default function WalletView({ embedded = false }: { embedded?: boolean })
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => openDeposit('SOL')}
+            className="pressable"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              background: '#FFFFFF',
+              color: '#000000',
+              border: 'none',
+              borderRadius: 20,
+              padding: '6px 13px',
+              fontSize: 12.5,
+              fontWeight: 700,
+              cursor: 'pointer',
+              fontFamily: GEIST,
+            }}
+          >
+            <QrCode size={13} strokeWidth={2.3} /> Deposit
+          </button>
           {addr && (
             <button
               onClick={handleCopy}
-              style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: 20, padding: '5px 12px', cursor: 'pointer' }}
+              style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: 20, padding: '6px 12px', cursor: 'pointer' }}
             >
               <span style={{ fontSize: 12, color: '#EDEDF0', fontFamily: GEIST, fontVariantNumeric: 'tabular-nums' }}>{shortAddr}</span>
               {copied ? <Check size={12} color="#00C805" /> : <Copy size={12} color={C.secondary} />}
@@ -237,7 +260,7 @@ export default function WalletView({ embedded = false }: { embedded?: boolean })
               href={`https://solscan.io/account/${addr}`}
               target="_blank"
               rel="noreferrer"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'rgba(255,255,255,0.06)', borderRadius: 20, padding: '5px 10px', fontSize: 12, color: C.secondary, textDecoration: 'none' }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'rgba(255,255,255,0.06)', borderRadius: 20, padding: '6px 10px', fontSize: 12, color: C.secondary, textDecoration: 'none' }}
             >
               Solscan <ExternalLink size={11} />
             </a>

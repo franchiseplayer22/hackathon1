@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { usePrivy } from '@privy-io/react-auth'
 import {
   Home, Search, Bell, User, Clapperboard, Plus, ChevronUp, ChevronDown,
+  QrCode, Copy, Check, Wallet, LogOut, ArrowRight,
 } from 'lucide-react'
 import { CURATED_BOARDS } from '@/constants/boards'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useComposerStore } from '@/stores/useComposerStore'
 import { usePositionStore } from '@/stores/usePositionStore'
+import { useDepositModalStore } from '@/stores/useDepositModalStore'
+import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { MIN_POSITION_USD } from '@/lib/postGate'
 import { COIN_LOGO } from '@/components/PostCard'
 import RightRail from './RightRail'
@@ -71,9 +75,54 @@ export default function DesktopShell() {
   const { pathname } = useLocation()
   const [params] = useSearchParams()
   const [query, setQuery] = useState('')
+  const [openMenu, setOpenMenu] = useState<'wallet' | 'profile' | null>(null)
+  const [copiedAddr, setCopiedAddr] = useState(false)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+
+  const { authenticated, logout } = usePrivy()
+  const solWallet = useActiveSolanaWallet()
   const avatarUrl = useAuthStore((s) => s.profile.avatarUrl)
+  const username = useAuthStore((s) => s.username)
+  const clearAuth = useAuthStore((s) => s.clear)
   const showComposer = useComposerStore((s) => s.show)
   const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
+  const walletUsd = usePositionStore((s) => s.walletUsd)
+  const storeAddr = usePositionStore((s) => s.walletAddress)
+  const openDeposit = useDepositModalStore((s) => s.open)
+
+  const addr = solWallet?.address ?? storeAddr ?? ''
+  const shortAddr = addr ? `${addr.slice(0, 5)}…${addr.slice(-4)}` : null
+
+  useEffect(() => {
+    if (!openMenu) return
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpenMenu(null)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null)
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [openMenu])
+
+  function copyAddr() {
+    if (!addr) return
+    navigator.clipboard.writeText(addr).catch(() => {})
+    setCopiedAddr(true)
+    setTimeout(() => setCopiedAddr(false), 1600)
+  }
+
+  async function handleLogout() {
+    setOpenMenu(null)
+    await logout()
+    clearAuth()
+    navigate('/login')
+  }
+
   const activeBoard = pathname === '/feed' ? params.get('board') : null
   const isHomeFeed = pathname === '/feed' && !activeBoard
   const isPerpPage = pathname.startsWith('/perp/')
@@ -105,7 +154,7 @@ export default function DesktopShell() {
           />
         </form>
 
-        <div style={{ justifySelf: 'end', display: 'flex', alignItems: 'center', gap: 4 }}>
+        <div ref={menuRef} style={{ justifySelf: 'end', display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
           <button className="desk-create" onClick={() => showComposer(activeBoard ?? 'crypto')} title="Create post">
             <Plus size={20} /> <span className="desk-create-label">Create</span>
           </button>
@@ -113,24 +162,357 @@ export default function DesktopShell() {
             <Bell size={21} />
           </button>
           <button
-            onClick={() => navigate('/profile?tab=wallet')}
-            title="Open Jupiter exposure & wallet"
+            type="button"
+            onClick={() => {
+              setOpenMenu(null)
+              openDeposit('SOL')
+            }}
+            title="Deposit Solana (QR)"
+            className="pressable"
             style={{
-              height: 32, padding: '0 12px', marginLeft: 4, borderRadius: 999, cursor: 'pointer',
-              background: '#15151A', border: '1px solid #26262E', color: '#EDEDF0',
-              fontSize: 13, fontWeight: 600, fontFamily: 'inherit',
+              height: 32,
+              padding: '0 12px',
+              borderRadius: 999,
+              cursor: 'pointer',
+              background: '#FFFFFF',
+              border: 'none',
+              color: '#000000',
+              fontSize: 13,
+              fontWeight: 700,
+              fontFamily: 'inherit',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
             }}
           >
-            ${openNotionalUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })} open
+            <QrCode size={14} strokeWidth={2.3} />
+            <span>Deposit</span>
           </button>
           <button
-            onClick={() => navigate('/profile')}
-            style={{ marginLeft: 6, width: 34, height: 34, borderRadius: 17, overflow: 'hidden', border: '1px solid #2A2A36', background: '#1A1A22', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            type="button"
+            onClick={() => setOpenMenu((m) => (m === 'wallet' ? null : 'wallet'))}
+            title="Wallet balance, open exposure & deposit"
+            style={{
+              height: 32,
+              padding: '0 12px',
+              borderRadius: 999,
+              cursor: 'pointer',
+              background: openMenu === 'wallet' ? '#202028' : '#15151A',
+              border: `1px solid ${openMenu === 'wallet' ? '#3A3A46' : '#26262E'}`,
+              color: '#EDEDF0',
+              fontSize: 13,
+              fontWeight: 600,
+              fontFamily: 'inherit',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+            }}
+          >
+            <span>${openNotionalUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })} open</span>
+            <ChevronDown size={13} color="#8E8E93" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpenMenu((m) => (m === 'profile' ? null : 'profile'))}
+            title="Account & deposit"
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 17,
+              overflow: 'hidden',
+              border: `1px solid ${openMenu === 'profile' ? '#FFFFFF' : '#2A2A36'}`,
+              background: '#1A1A22',
+              cursor: 'pointer',
+              padding: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
           >
             {avatarUrl
               ? <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
               : <User size={16} color="rgba(255,255,255,0.6)" />}
           </button>
+
+          {/* Popover menu for "$0 open" or top-right Profile icon */}
+          {openMenu && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 44,
+                right: 0,
+                width: 264,
+                backgroundColor: '#111115',
+                border: '1px solid rgba(255,255,255,0.12)',
+                borderRadius: 16,
+                boxShadow: '0 18px 48px rgba(0,0,0,0.68)',
+                padding: 12,
+                zIndex: 80,
+              }}
+            >
+              {openMenu === 'wallet' ? (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
+                    <span style={{ fontSize: 11.5, color: '#8E8E93' }}>Solana Wallet</span>
+                    <span style={{ fontSize: 11.5, color: '#8E8E93' }}>
+                      ${openNotionalUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })} open
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 24, fontWeight: 700, color: '#FFFFFF', marginBottom: 10, fontVariantNumeric: 'tabular-nums' }}>
+                    {walletUsd != null
+                      ? `$${walletUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                      : authenticated ? '—' : '$0.00'}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null)
+                      openDeposit('SOL')
+                    }}
+                    className="pressable"
+                    style={{
+                      width: '100%',
+                      height: 38,
+                      borderRadius: 999,
+                      border: 'none',
+                      backgroundColor: '#FFFFFF',
+                      color: '#000000',
+                      fontSize: 13.5,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 7,
+                      fontFamily: 'inherit',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <QrCode size={15} strokeWidth={2.2} />
+                    <span>Deposit Solana (QR)</span>
+                  </button>
+
+                  {shortAddr && (
+                    <button
+                      type="button"
+                      onClick={copyAddr}
+                      style={{
+                        width: '100%',
+                        height: 34,
+                        borderRadius: 10,
+                        border: '1px solid rgba(255,255,255,0.08)',
+                        backgroundColor: 'rgba(255,255,255,0.04)',
+                        color: '#EDEDF0',
+                        fontSize: 12.5,
+                        fontWeight: 500,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '0 10px',
+                        fontFamily: 'inherit',
+                        marginBottom: 6,
+                      }}
+                    >
+                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>{shortAddr}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: copiedAddr ? '#00C805' : '#8E8E93', fontSize: 11.5 }}>
+                        {copiedAddr ? <Check size={12} /> : <Copy size={12} />}
+                        {copiedAddr ? 'Copied' : 'Copy'}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null)
+                      navigate('/profile?tab=wallet')
+                    }}
+                    style={{
+                      width: '100%',
+                      height: 34,
+                      borderRadius: 10,
+                      border: 'none',
+                      backgroundColor: 'transparent',
+                      color: '#D4D4D8',
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0 8px',
+                      fontFamily: 'inherit',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                      <Wallet size={14} color="#8E8E93" /> Wallet & Positions
+                    </span>
+                    <ArrowRight size={13} color="#71717A" />
+                  </button>
+                </>
+              ) : (
+                <>
+                  {authenticated ? (
+                    <>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 4px 10px', borderBottom: '1px solid rgba(255,255,255,0.07)', marginBottom: 8 }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 14, fontWeight: 700, color: '#FFFFFF', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            @{username ?? 'trader'}
+                          </div>
+                          {shortAddr && (
+                            <div style={{ fontSize: 11.5, color: '#8E8E93', fontVariantNumeric: 'tabular-nums' }}>{shortAddr}</div>
+                          )}
+                        </div>
+                        {walletUsd != null && (
+                          <span style={{ fontSize: 13, fontWeight: 700, color: '#EDEDF0', fontVariantNumeric: 'tabular-nums' }}>
+                            ${walletUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null)
+                          openDeposit('SOL')
+                        }}
+                        className="pressable"
+                        style={{
+                          width: '100%',
+                          height: 38,
+                          borderRadius: 999,
+                          border: 'none',
+                          backgroundColor: '#FFFFFF',
+                          color: '#000000',
+                          fontSize: 13.5,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 7,
+                          fontFamily: 'inherit',
+                          marginBottom: 8,
+                        }}
+                      >
+                        <QrCode size={15} strokeWidth={2.2} />
+                        <span>Deposit Solana (QR)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null)
+                          navigate('/profile')
+                        }}
+                        style={{
+                          width: '100%',
+                          height: 34,
+                          borderRadius: 10,
+                          border: 'none',
+                          backgroundColor: 'transparent',
+                          color: '#EDEDF0',
+                          fontSize: 13,
+                          fontWeight: 500,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '0 8px',
+                          fontFamily: 'inherit',
+                        }}
+                      >
+                        <User size={14} color="#8E8E93" /> View Profile
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null)
+                          navigate('/profile?tab=wallet')
+                        }}
+                        style={{
+                          width: '100%',
+                          height: 34,
+                          borderRadius: 10,
+                          border: 'none',
+                          backgroundColor: 'transparent',
+                          color: '#EDEDF0',
+                          fontSize: 13,
+                          fontWeight: 500,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '0 8px',
+                          fontFamily: 'inherit',
+                        }}
+                      >
+                        <Wallet size={14} color="#8E8E93" /> Wallet & Positions
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        style={{
+                          width: '100%',
+                          height: 34,
+                          borderRadius: 10,
+                          border: 'none',
+                          backgroundColor: 'transparent',
+                          color: '#F4212E',
+                          fontSize: 13,
+                          fontWeight: 500,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '0 8px',
+                          marginTop: 4,
+                          borderTop: '1px solid rgba(255,255,255,0.07)',
+                          borderTopLeftRadius: 0,
+                          borderTopRightRadius: 0,
+                          fontFamily: 'inherit',
+                        }}
+                      >
+                        <LogOut size={14} /> Sign out
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: '#FFFFFF', marginBottom: 4 }}>Sign in to yuso</div>
+                      <div style={{ fontSize: 12, color: '#8E8E93', lineHeight: '17px', marginBottom: 10 }}>
+                        Connect a Solana wallet or use Email/Google to get your deposit QR & start trading.
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null)
+                          navigate('/login')
+                        }}
+                        style={{
+                          width: '100%',
+                          height: 38,
+                          borderRadius: 999,
+                          border: 'none',
+                          backgroundColor: '#FFFFFF',
+                          color: '#000000',
+                          fontSize: 13.5,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          fontFamily: 'inherit',
+                        }}
+                      >
+                        Sign in
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
       </header>
 

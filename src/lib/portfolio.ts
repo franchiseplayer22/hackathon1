@@ -32,17 +32,31 @@ export async function fetchUsdcBalance(address: string): Promise<number> {
     .catch(() => 0)
 }
 
-/** SOL + USDC held in the wallet, in USD. */
-export async function fetchWalletUsd(address: string): Promise<number> {
+export interface WalletBalances {
+  sol: number
+  usdc: number
+  solPrice: number
+  totalUsd: number
+}
+
+/** SOL + USDC token amounts and combined USD value held in a Solana wallet. */
+export async function fetchWalletBalances(address: string): Promise<WalletBalances> {
   const [{ PublicKey }, conn, px] = await Promise.all([import('@solana/web3.js'), getConnection(), solPriceUsd()])
   const owner = new PublicKey(address)
   const [lamports, usdc] = await Promise.all([
-    conn.getBalance(owner),
+    conn.getBalance(owner).catch(() => 0),
     conn.getParsedTokenAccountsByOwner(owner, { mint: new PublicKey(USDC_MINT) })
       .then((r) => r.value.reduce((s, a) => s + (a.account.data.parsed?.info?.tokenAmount?.uiAmount ?? 0), 0))
       .catch(() => 0),
   ])
-  return (Number(lamports) / 1e9) * px + usdc
+  const sol = Number(lamports) / 1e9
+  return { sol, usdc, solPrice: px, totalUsd: sol * px + usdc }
+}
+
+/** SOL + USDC held in the wallet, in USD. */
+export async function fetchWalletUsd(address: string): Promise<number> {
+  const b = await fetchWalletBalances(address)
+  return b.totalUsd
 }
 
 export function positionsEquityUsd(perps: JupPerpPosition[], preds: PredPosition[]): number {
