@@ -9,7 +9,7 @@ import { useAuthStore } from '@/stores/useAuthStore'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { COPY_FEE_BPS, computeCopyFeeUsd, recordCopyTrade } from '@/lib/copyFee'
-import { fetchWalletBalances, type WalletBalances } from '@/lib/portfolio'
+import { fetchWalletBalances, fetchExtraTokens, type WalletBalances } from '@/lib/portfolio'
 import { ensureUsdcForBet, GAS_RESERVE_SOL } from '@/lib/jupSwap'
 import {
   buildBuyOrder, executePredTx, fetchEvent, fetchMarket, fetchOrderbook, fmtCents,
@@ -97,6 +97,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   const [event, setEvent] = useState<PredEvent | null>(null)
   const [orderbook, setOrderbook] = useState<PredOrderbook | null>(null)
   const [balances, setBalances] = useState<WalletBalances | null>(null)
+  const [extraStablesUsd, setExtraStablesUsd] = useState(0)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [quote, setQuote] = useState<PredOrderQuote | null>(null)
   const [quoteError, setQuoteError] = useState<string | null>(null)
@@ -104,7 +105,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
 
   const usdcBalance = balances?.usdc ?? null
   const spendableSolUsd = balances ? Math.max(0, balances.sol - GAS_RESERVE_SOL) * balances.solPrice : 0
-  const totalSpendableUsd = balances ? balances.usdc + spendableSolUsd : null
+  const totalSpendableUsd = balances ? balances.usdc + extraStablesUsd + spendableSolUsd : null
 
   const amount = Math.max(0, parseFloat(amountStr) || 0)
   const busy = phase.kind === 'swapping' || phase.kind === 'signing' || phase.kind === 'submitting'
@@ -112,7 +113,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   const insufficientBalance = Boolean(
     authenticated && wallet && totalSpendableUsd != null && amount > totalSpendableUsd + 0.01,
   )
-  const willAutoSwapSol = Boolean(
+  const willAutoSwap = Boolean(
     balances && amount >= MIN_ORDER_USD && balances.usdc < amount - 0.01 && totalSpendableUsd != null && totalSpendableUsd >= amount,
   )
   const sideColor = isYes ? YES : NO
@@ -182,10 +183,11 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   }
 
   useEffect(() => {
-    if (!wallet?.address) { setBalances(null); return }
+    if (!wallet?.address) { setBalances(null); setExtraStablesUsd(0); return }
     let cancelled = false
-    fetchWalletBalances(wallet.address)
-      .then((bal) => { if (!cancelled) setBalances(bal) })
+    fetchWalletBalances(wallet.address).then((bal) => { if (!cancelled) setBalances(bal) }).catch(() => {})
+    fetchExtraTokens(wallet.address)
+      .then((tokens) => { if (!cancelled) setExtraStablesUsd(tokens.filter((t) => t.isStable).reduce((s, t) => s + t.usd, 0)) })
       .catch(() => {})
     return () => { cancelled = true }
   }, [wallet?.address])
@@ -200,7 +202,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   useEffect(() => {
     setQuote(null)
     setQuoteError(null)
-    if (!wallet || belowMin || insufficientBalance || !tradable || blockedByLiquidity || phase.kind === 'done' || willAutoSwapSol) return
+    if (!wallet || belowMin || insufficientBalance || !tradable || blockedByLiquidity || phase.kind === 'done' || willAutoSwap) return
     const ctrl = new AbortController()
     const t = setTimeout(() => {
       buildBuyOrder({ ownerPubkey: wallet.address, marketId: activeMarketId, isYes, amountUsd: amount }, ctrl.signal)
@@ -208,7 +210,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
         .catch((e) => { if (!ctrl.signal.aborted) setQuoteError(e instanceof Error ? e.message : 'Quote failed') })
     }, 400)
     return () => { ctrl.abort(); clearTimeout(t) }
-  }, [wallet?.address, activeMarketId, isYes, amount, tradable, blockedByLiquidity, willAutoSwapSol, insufficientBalance])
+  }, [wallet?.address, activeMarketId, isYes, amount, tradable, blockedByLiquidity, willAutoSwap, insufficientBalance])
 
   const estContracts = quote?.contracts ?? (liquidity && liquidity.estContracts > 0 ? liquidity.estContracts : (price > 0 ? amount / price : 0))
   const payout = quote?.payoutUsd || estContracts
@@ -285,13 +287,13 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
               : insufficientBalance
                 ? 'Insufficient balance'
                 : phase.kind === 'swapping'
-                  ? 'Swapping SOL → USDC…'
+                  ? 'Swapping → USDC…'
                   : phase.kind === 'signing'
                     ? 'Confirm in wallet…'
                     : phase.kind === 'submitting'
                       ? 'Submitting…'
-                      : willAutoSwapSol
-                        ? `Swap SOL & Buy ${sideLabel} · ${fmtUsd(amount)}`
+                      : willAutoSwap
+                        ? `Swap & Buy ${sideLabel} · ${fmtUsd(amount)}`
                         : `Buy ${sideLabel} · ${fmtUsd(amount)}`
   const buttonDisabled = busy || (authenticated && !!wallet && (belowMin || insufficientBalance || !tradable || blockedByLiquidity))
 
@@ -511,8 +513,8 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 18 }}>
               <span className="trade-label">Amount</span>
               <span style={{ fontSize: 12, color: C.secondary, fontFamily: GEIST }}>
-                {willAutoSwapSol
-                  ? `Bal ${fmtUsd(totalSpendableUsd ?? 0)} · auto-swaps SOL`
+                {willAutoSwap
+                  ? `Bal ${fmtUsd(totalSpendableUsd ?? 0)} · auto-swaps`
                   : totalSpendableUsd != null
                     ? `Bal ${fmtUsd(totalSpendableUsd)}`
                     : 'Paid in SOL / USDC'}
