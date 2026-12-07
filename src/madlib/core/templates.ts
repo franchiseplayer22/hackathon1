@@ -197,10 +197,13 @@ const RAIN: Template = {
       }
     }
 
-    // Historical base rate: same place, ±3 days around the date, last 15 years.
-    const year = Number(date.slice(0, 4))
+    // Historical base rate: same place, ±3 days around the date, the 15 years ending a week ago
+    // (the archive lags real time by a few days and rejects future end dates).
+    const histEnd = new Date((nowSec - 7 * DAY) * 1000)
+    const histEndIso = histEnd.toISOString().slice(0, 10)
+    const histStartIso = `${histEnd.getUTCFullYear() - 15}${histEndIso.slice(4)}`
     const j = await getJson(
-      `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${year - 15}-01-01&end_date=${year - 1}-12-31&daily=precipitation_sum&precipitation_unit=inch&timezone=auto`,
+      `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${histStartIso}&end_date=${histEndIso}&daily=precipitation_sum&precipitation_unit=inch&timezone=auto`,
     )
     const times: string[] = j.daily?.time ?? []
     const sums: Array<number | null> = j.daily?.precipitation_sum ?? []

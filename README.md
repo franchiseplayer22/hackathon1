@@ -90,7 +90,7 @@ Prediction markets on things in your own life, created by filling in the blanks 
 **New in this hackathon:**
 | | |
 |---|---|
-| `programs/madlib/src/lib.rs` | Anchor program (devnet): fully collateralized house-backed markets, on-chain pricing (fair prob + margin + exposure skew), cutoff, per-wallet / per-market / per-region-per-day caps, resolve, claim, sweep |
+| `programs/madlib/src/lib.rs` | Anchor program on devnet (`J4VuaqE5PFKa8dHx6CCsnjd3FS3fywWUDVD1sUTD4HDv`): fully collateralized house-backed markets, on-chain pricing (fair prob + margin + exposure skew), cutoff, per-wallet / per-market / per-region-per-day caps, resolve, claim, sweep |
 | `src/madlib/core/templates.ts` | Template registry. Each template is one entry: sentence, typed blanks, pricing (base rate + forecast), resolution, cutoff, data-source label |
 | `src/madlib/core/program.ts` | IDL-free program client (PDAs, instruction encoding, account decoding, pricing mirror) |
 | `api/madlib.ts` | Quote, create (house co-signs the fair price), buy, claim, faucet, keeper and resolver; the house pays all fees, so users need no SOL |

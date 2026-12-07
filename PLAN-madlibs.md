@@ -9,7 +9,7 @@ yuso's existing bets route through outside markets (Jupiter Perps and Jupiter Pr
 
 | Piece | New / reused | Location |
 |---|---|---|
-| Anchor program: config, region-day caps, market, position, vault; `create_market`, `open_position`, `buy`, `update_fair_prob`, `resolve`, `claim`, `sweep` | **new** | `programs/madlib/src/lib.rs` (deployed from Solana Playground) |
+| Anchor program: config, region-day caps, market, position, vault; `create_market`, `open_position`, `buy`, `update_fair_prob`, `resolve`, `claim`, `sweep` | **new** | `programs/madlib/src/lib.rs`, built for SBPF v3 in CI (`.github/workflows/madlib-build.yml`) and deployed with `scripts/madlib-deploy.ts`. Devnet: `J4VuaqE5PFKa8dHx6CCsnjd3FS3fywWUDVD1sUTD4HDv` |
 | Program client: hand-rolled Anchor encoding, PDAs, decoders, a TS mirror of the on-chain pricing | **new** | `src/madlib/core/program.ts`, `src/madlib/core/constants.ts` |
 | Template registry: sentence, typed blanks, encode/decode, pricing, resolution, cutoff, source label | **new** | `src/madlib/core/templates.ts` |
 | API: quote, create, buy, claim, send, faucet, markets, keeper, resolve | **new** | `api/madlib.ts` (one Vercel function, `?action=`) |
