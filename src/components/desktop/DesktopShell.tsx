@@ -3,8 +3,9 @@ import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-
 import { usePrivy } from '@privy-io/react-auth'
 import {
   Home, Search, Bell, User, Clapperboard, Plus, ChevronUp, ChevronDown,
-  QrCode, Copy, Check, Wallet, LogOut, ArrowRight,
+  QrCode, Copy, Check, Wallet, LogOut, ArrowRight, Smartphone,
 } from 'lucide-react'
+import { setFullDesktop } from '@/lib/useIsDesktop'
 import { CURATED_BOARDS } from '@/constants/boards'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useComposerStore } from '@/stores/useComposerStore'
@@ -155,6 +156,9 @@ export default function DesktopShell() {
         </form>
 
         <div ref={menuRef} style={{ justifySelf: 'end', display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
+          <button className="desk-icon-btn" title="Phone view" onClick={() => setFullDesktop(false)}>
+            <Smartphone size={20} />
+          </button>
           <button className="desk-create" onClick={() => showComposer(activeBoard ?? 'crypto')} title="Create post">
             <Plus size={20} /> <span className="desk-create-label">Create</span>
           </button>

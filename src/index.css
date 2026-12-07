@@ -8,6 +8,7 @@
 @tailwind utilities;
 
 :root {
+  --app-h: 100dvh;
   --screen: #060607;
   --header: #141414;
   --reply-bg: #0E0E0E;
@@ -56,7 +57,7 @@ body {
 
 .app-shell {
   width: 100%;
-  height: 100dvh;
+  height: var(--app-h);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -741,4 +742,75 @@ input[type='number'] {
   border: 1px solid #2F3336;
   color: #fff; font-family: 'Geist', system-ui, sans-serif;
   font-size: 13.5px; font-weight: 600;
+}
+
+/* ───────────────────────── Phone frame (desktop default) ───────────────────────── */
+.pf-page {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(40px, 6vw, 96px);
+  padding: 24px;
+  background:
+    radial-gradient(900px 600px at 78% 20%, rgba(124, 92, 255, 0.10), transparent 60%),
+    radial-gradient(700px 500px at 20% 85%, rgba(34, 197, 94, 0.07), transparent 60%),
+    #050506;
+  overflow: hidden;
+}
+.pf-device {
+  flex-shrink: 0;
+  padding: 10px;
+  border-radius: 50px;
+  background: #101013;
+  border: 1px solid #26262B;
+  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+.pf-screen {
+  /* every height inside the app derives from --app-h, so it fits the frame */
+  --app-h: min(860px, calc(100dvh - 68px));
+  width: 400px;
+  height: var(--app-h);
+  border-radius: 40px;
+  overflow: hidden;
+  position: relative;
+  background: var(--screen);
+  /* makes position:fixed sheets & modals inside the app anchor to the phone, not the window */
+  transform: translateZ(0);
+}
+.pf-side {
+  width: 380px;
+  flex-shrink: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.pf-brand { font-size: 28px; font-weight: 800; letter-spacing: -1px; color: #fff; }
+.pf-headline {
+  margin: 22px 0 0;
+  font-size: 52px; line-height: 1.02; font-weight: 700; letter-spacing: -2px; color: #fff;
+}
+.pf-sub { margin: 18px 0 0; font-size: 16px; line-height: 1.5; color: var(--secondary); max-width: 360px; }
+.pf-qr-row { margin-top: 36px; display: flex; align-items: center; gap: 18px; }
+.pf-qr { width: 132px; height: 132px; padding: 8px; border-radius: 18px; background: #fff; flex-shrink: 0; }
+.pf-qr img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.pf-qr-ph { width: 100%; height: 100%; border-radius: 10px; background: #EDEDED; }
+.pf-qr-title { font-size: 17px; font-weight: 700; color: #fff; }
+.pf-qr-sub { margin-top: 4px; font-size: 14px; line-height: 1.45; color: var(--secondary); max-width: 190px; }
+.pf-desktop-btn {
+  margin-top: 32px;
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 40px; padding: 0 16px; border-radius: 999px;
+  background: transparent; border: 1px solid #2F2F35; color: #C9C9CF;
+  font-size: 14px; font-weight: 600; cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s;
+}
+.pf-desktop-btn:hover { background: #121215; border-color: #4A4A52; color: #fff; }
+@media (max-width: 979px) {
+  .pf-side { display: none; }
+}
+@media (max-height: 640px) {
+  .pf-device { padding: 0; border: none; border-radius: 0; background: none; }
+  .pf-screen { --app-h: calc(100dvh - 48px); border-radius: 24px; }
 }

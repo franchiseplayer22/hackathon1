@@ -88,7 +88,7 @@ export default function SignupUsernameView() {
     return (
       <div
         style={{
-          minHeight: '100dvh',
+          minHeight: 'var(--app-h)',
           width: '100%',
           backgroundColor: '#000000',
           display: 'flex',
@@ -150,7 +150,7 @@ export default function SignupUsernameView() {
   return (
     <div
       style={{
-        minHeight: '100dvh',
+        minHeight: 'var(--app-h)',
         width: '100%',
         backgroundColor: '#000000',
         display: 'flex',

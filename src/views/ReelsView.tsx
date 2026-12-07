@@ -734,7 +734,7 @@ function DesktopReelsView() {
   return (
     <div
       style={{
-        height: 'calc(100dvh - 56px)',
+        height: 'calc(var(--app-h) - 56px)',
         display: 'flex',
         flexDirection: 'column',
         backgroundColor: C.screen,

@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/useAuthStore'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { syncUserWalletAddress } from '@/lib/auth'
 import Shell from '@/components/Shell'
+import PhoneFrame from '@/components/PhoneFrame'
 import HomeView from '@/views/HomeView'
 import SearchView from '@/views/SearchView'
 import NotificationsView from '@/views/NotificationsView'
@@ -118,6 +119,7 @@ export default function App() {
     <BrowserRouter>
       <AuthSync />
       <PositionSync />
+      <PhoneFrame>
       <Routes>
         <Route path="/login" element={<LoginView />} />
         <Route path="/onboarding" element={<SignupUsernameView />} />
@@ -136,6 +138,7 @@ export default function App() {
           <Route path="profile/:username" element={<PublicProfileView />} />
         </Route>
       </Routes>
+      </PhoneFrame>
     </BrowserRouter>
   )
 }
