@@ -127,10 +127,14 @@ export async function fetchWalletBalances(address: string): Promise<WalletBalanc
   return { sol, usdc, solPrice: px, totalUsd: sol * px + usdc }
 }
 
-/** SOL + USDC held in the wallet, in USD. */
+/** SOL + USDC + all other tokens in the wallet, in USD. */
 export async function fetchWalletUsd(address: string): Promise<number> {
-  const b = await fetchWalletBalances(address)
-  return b.totalUsd
+  const [b, extras] = await Promise.all([
+    fetchWalletBalances(address),
+    fetchExtraTokens(address).catch(() => [] as ExtraToken[]),
+  ])
+  const extrasUsd = extras.reduce((s, t) => s + t.usd, 0)
+  return b.totalUsd + extrasUsd
 }
 
 export function positionsEquityUsd(perps: JupPerpPosition[], preds: PredPosition[]): number {
