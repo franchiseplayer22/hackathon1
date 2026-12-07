@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { usePrivy } from '@privy-io/react-auth'
 import { VersionedTransaction } from '@solana/web3.js'
-import { ExternalLink, AlertTriangle } from 'lucide-react'
+import { ExternalLink, AlertTriangle, ArrowLeft } from 'lucide-react'
 import { C } from '@/constants/tokens'
+import type { Post } from '@/constants/models'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { usePositionStore } from '@/stores/usePositionStore'
+import { useAuthStore } from '@/stores/useAuthStore'
+import { useFeedStore } from '@/stores/useFeedStore'
+import { useMarketViewStore } from '@/stores/useMarketViewStore'
 import { fetchWalletBalances, type WalletBalances } from '@/lib/portfolio'
 import { ensureUsdcForBet, GAS_RESERVE_SOL } from '@/lib/jupSwap'
 import {
@@ -14,6 +18,7 @@ import {
   sendSignedToRpc,
   fetchOrderbook,
   fmtCents,
+  toMarketRef,
   MIN_ORDER_USD,
   simulateBuyLiquidity,
   type PredMarket,
@@ -28,6 +33,7 @@ const SLIDER_STEPS = 1000
 type TradeMode = 'buy' | 'sell'
 type Phase =
   | { kind: 'idle' }
+  | { kind: 'compose'; draft: string; withPost: boolean }
   | { kind: 'swapping' }
   | { kind: 'signing' }
   | { kind: 'submitting' }
@@ -68,6 +74,10 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
   const wallet = useActiveSolanaWallet()
   const refreshPositions = usePositionStore((s) => s.refresh)
   const predPositions = usePositionStore((s) => s.predPositions)
+  const username = useAuthStore((s) => s.username)
+  const addPost = useFeedStore((s) => s.addPost)
+  const marketEvent = useMarketViewStore((s) => s.event)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   const [tradeMode, setTradeMode] = useState<TradeMode>('buy')
   const [isYes, setIsYes] = useState(true)
@@ -131,10 +141,16 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
 
   const openPosition = predPositions.find((p) => p.marketId === market.marketId && p.contracts > 0 && !p.claimed) ?? null
 
-  async function submitBuy() {
+  function openCompose() {
     if (!authenticated) { login(); return }
     if (!wallet) { connectWallet(); return }
     if (belowMin || insufficientBalance || !open || blockedByLiquidity || busy) return
+    setPhase({ kind: 'compose', draft: '', withPost: false })
+    setTimeout(() => textareaRef.current?.focus(), 80)
+  }
+
+  async function executeBuy(draft: string) {
+    if (!authenticated || !wallet) return
     try {
       await ensureUsdcForBet({ wallet, requiredUsd: amount, onSwapping: () => setPhase({ kind: 'swapping' }) })
       setPhase({ kind: 'signing' })
@@ -147,6 +163,30 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
       refreshPositions(wallet.address)
       fetchWalletBalances(wallet.address).then(setBalances).catch(() => {})
       setTimeout(() => refreshPositions(wallet.address), 6_000)
+      if (draft.trim() && username) {
+        const marketRef = toMarketRef(market, marketEvent ?? undefined)
+        const post: Post = {
+          no: Date.now(),
+          threadSlug: (marketEvent?.category ?? 'politics').toLowerCase(),
+          posterId: username,
+          createdAt: new Date().toISOString(),
+          body: draft.trim(),
+          replyCount: 0, repostCount: 0, upvotes: 1,
+          hasPosition: true,
+          market: marketRef,
+          predPosition: {
+            kind: 'pred',
+            marketId: market.marketId,
+            isYes,
+            avgPx: built.quote.maxPx || price,
+            contracts: built.quote.contracts,
+            markPx: built.quote.maxPx || price,
+            pnl: 0,
+            isOpen: true,
+          },
+        }
+        addPost(post).catch(() => {})
+      }
     } catch (e) {
       setPhase({ kind: 'error', message: e instanceof Error ? e.message : 'Order failed' })
     }
@@ -180,7 +220,7 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
     }
   }
 
-  const buyLabel = !authenticated
+  const ctaLabel = !authenticated
     ? 'Sign in to trade'
     : !wallet
       ? 'Connect wallet'
@@ -204,7 +244,7 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
                         ? `Swap & Buy ${isYes ? outcomes[0] : outcomes[1]}`
                         : `Buy ${isYes ? outcomes[0] : outcomes[1]} · ${fmtUsd(amount)}`
 
-  const buyDisabled = busy || (authenticated && !!wallet && (belowMin || insufficientBalance || !open || blockedByLiquidity))
+  const ctaDisabled = busy || (authenticated && !!wallet && (belowMin || insufficientBalance || !open || blockedByLiquidity))
 
   return (
     <div
@@ -242,8 +282,99 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
         })}
       </div>
 
+      {/* ── COMPOSE STEP (pre-trade take) ── */}
+      {tradeMode === 'buy' && phase.kind === 'compose' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {/* Trade summary chip */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => setPhase({ kind: 'idle' })}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }}
+            >
+              <ArrowLeft size={16} color="#71767B" />
+            </button>
+            <div style={{
+              display: 'inline-flex', alignItems: 'center', gap: 6,
+              padding: '4px 10px', borderRadius: 999,
+              background: isYes ? 'rgba(21,153,78,0.12)' : 'rgba(201,59,68,0.12)',
+              border: `1px solid ${isYes ? 'rgba(21,153,78,0.4)' : 'rgba(201,59,68,0.4)'}`,
+            }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: isYes ? YES_COLOR : NO_COLOR }}>
+                {isYes ? outcomes[0] : outcomes[1]}
+              </span>
+              <span style={{ fontSize: 11.5, color: '#71767B' }}>·</span>
+              <span style={{ fontSize: 12, color: '#EDEDF0', fontFamily: GEIST }}>{fmtUsd(amount)}</span>
+              <span style={{ fontSize: 11.5, color: '#71767B' }}>@ {fmtCents(price)}</span>
+            </div>
+          </div>
+
+          <textarea
+            ref={textareaRef}
+            value={phase.draft}
+            onChange={(e) => setPhase({ ...phase, draft: e.target.value })}
+            placeholder="What's your take? (optional)"
+            rows={5}
+            style={{
+              width: '100%',
+              background: 'transparent',
+              border: `1px solid ${C.divider}`,
+              borderRadius: 10,
+              padding: '10px 12px',
+              fontSize: 14,
+              fontWeight: 400,
+              color: '#fff',
+              resize: 'none',
+              fontFamily: GEIST,
+              outline: 'none',
+              lineHeight: '21px',
+              boxSizing: 'border-box',
+            }}
+          />
+
+          <div style={{ display: 'flex', gap: 7 }}>
+            <button
+              type="button"
+              onClick={() => executeBuy(phase.draft)}
+              className="trade-submit"
+              style={{
+                flex: 1,
+                background: sideColor,
+                color: '#fff',
+                boxShadow: `0 0 16px ${sideColor}44`,
+                marginTop: 0,
+                fontSize: 13,
+              }}
+            >
+              {phase.draft.trim() ? 'Post + Trade' : 'Trade'}
+            </button>
+            <button
+              type="button"
+              onClick={() => executeBuy('')}
+              style={{
+                height: 42, padding: '0 14px', borderRadius: 10,
+                background: 'transparent',
+                border: `1px solid ${C.divider}`,
+                color: '#71767B', fontSize: 12.5, cursor: 'pointer',
+                fontFamily: GEIST, whiteSpace: 'nowrap',
+              }}
+            >
+              Skip
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── BUY MODE: in-flight spinner shown when signing/submitting ── */}
+      {tradeMode === 'buy' && (phase.kind === 'swapping' || phase.kind === 'signing' || phase.kind === 'submitting') && (
+        <div style={{ padding: '12px 0', textAlign: 'center', fontSize: 13, color: '#71767B' }}>
+          <span className="spin" style={{ width: 16, height: 16, border: '2px solid #3A3A44', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', verticalAlign: 'middle', marginRight: 8 }} />
+          {phase.kind === 'swapping' ? 'Swapping SOL → USDC…' : phase.kind === 'signing' ? 'Confirm in wallet…' : 'Submitting…'}
+        </div>
+      )}
+
       {/* ── BUY MODE ── */}
-      {tradeMode === 'buy' && phase.kind !== 'done' && (
+      {tradeMode === 'buy' && phase.kind !== 'done' && phase.kind !== 'compose' && phase.kind !== 'swapping' && phase.kind !== 'signing' && phase.kind !== 'submitting' && (
         <>
           {/* Yes / No selector */}
           <div style={{ display: 'flex', gap: 7 }}>
@@ -346,18 +477,18 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
 
           <button
             type="button"
-            disabled={buyDisabled}
-            onClick={submitBuy}
+            disabled={ctaDisabled}
+            onClick={openCompose}
             className="trade-submit"
             style={{
               marginTop: 2,
-              background: buyDisabled ? '#26262C' : (authenticated && wallet ? sideColor : '#fff'),
-              color: buyDisabled ? '#52525B' : (authenticated && wallet ? '#fff' : '#000'),
-              boxShadow: buyDisabled || !(authenticated && wallet) ? 'none' : `0 0 16px ${sideColor}44`,
+              background: ctaDisabled ? '#26262C' : (authenticated && wallet ? sideColor : '#fff'),
+              color: ctaDisabled ? '#52525B' : (authenticated && wallet ? '#fff' : '#000'),
+              boxShadow: ctaDisabled || !(authenticated && wallet) ? 'none' : `0 0 16px ${sideColor}44`,
             }}
           >
             {busy && <span className="spin" style={{ width: 13, height: 13, border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', display: 'inline-block' }} />}
-            {buyLabel}
+            {ctaLabel}
           </button>
         </>
       )}
