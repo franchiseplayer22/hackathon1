@@ -942,14 +942,12 @@ export default function UpDownPriceChart({
           <span style={{ fontSize: 10.5, fontWeight: 600, color: '#52525B', textTransform: 'uppercase', letterSpacing: 0.4, marginRight: 4 }}>
             Market
           </span>
-          {ALL_UPDOWN_TFS.map((tf) => {
+          {(availableTfs.length > 0 ? ALL_UPDOWN_TFS.filter((tf) => availableTfs.includes(tf)) : (['5m', '15m', '1d'] as UpDownTf[])).map((tf) => {
             const on = tf === marketTf
-            const avail = availableTfs.length === 0 || availableTfs.includes(tf)
             return (
               <button
                 key={tf}
                 type="button"
-                disabled={!avail}
                 onClick={() => onSelectMarketTf(tf)}
                 style={{
                   background: on ? 'rgba(255, 255, 255, 0.14)' : 'none',
@@ -958,9 +956,9 @@ export default function UpDownPriceChart({
                   padding: '3px 8px',
                   fontSize: 11.5,
                   fontWeight: on ? 700 : 500,
-                  color: on ? '#fff' : avail ? '#71717A' : '#32323B',
+                  color: on ? '#fff' : '#71717A',
                   fontFamily: GEIST,
-                  cursor: avail ? 'pointer' : 'not-allowed',
+                  cursor: 'pointer',
                 }}
               >
                 {UPDOWN_TF_LABEL[tf]}

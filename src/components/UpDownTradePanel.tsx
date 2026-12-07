@@ -77,6 +77,9 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
   const activeBook = round && bookMarketId === round.upMarket.marketId ? book : null
   const amount = Math.max(0, parseFloat(amountStr) || 0)
   const belowMin = amount < MIN_ORDER_USD
+  const insufficientBalance = Boolean(
+    authenticated && wallet && totalSpendableUsd != null && amount > totalSpendableUsd + 0.01,
+  )
   const busy = phase.kind === 'swapping' || phase.kind === 'signing' || phase.kind === 'submitting'
   const willAutoSwapSol = Boolean(
     balances && amount >= MIN_ORDER_USD && balances.usdc < amount - 0.01 && totalSpendableUsd != null && totalSpendableUsd >= amount,
@@ -132,7 +135,7 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
     if (!round || !targetMarket) return
     if (!authenticated) { login(); return }
     if (!wallet) { connectWallet(); return }
-    if (belowMin || busy) return
+    if (belowMin || insufficientBalance || busy) return
     try {
       await ensureUsdcForBet({
         wallet,
@@ -166,17 +169,19 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
         ? 'Connect Solana wallet'
         : belowMin
           ? `Min $${MIN_ORDER_USD} order`
-          : phase.kind === 'swapping'
-            ? 'Swapping SOL → USDC…'
-            : phase.kind === 'signing'
-              ? 'Confirm in wallet…'
-              : phase.kind === 'submitting'
-                ? 'Submitting…'
-                : willAutoSwapSol
-                  ? `Swap SOL & Buy ${side === 'up' ? 'Up' : 'Down'}`
-                  : `Buy ${side === 'up' ? 'Up' : 'Down'} · ${fmtCents(avgPx)}`
+          : insufficientBalance
+            ? 'Insufficient balance'
+            : phase.kind === 'swapping'
+              ? 'Swapping SOL → USDC…'
+              : phase.kind === 'signing'
+                ? 'Confirm in wallet…'
+                : phase.kind === 'submitting'
+                  ? 'Submitting…'
+                  : willAutoSwapSol
+                    ? `Swap SOL & Buy ${side === 'up' ? 'Up' : 'Down'}`
+                    : `Buy ${side === 'up' ? 'Up' : 'Down'} · ${fmtCents(avgPx)}`
 
-  const buttonDisabled = !round || busy || (authenticated && !!wallet && (belowMin || Boolean(liq?.noLiquidity)))
+  const buttonDisabled = !round || busy || (authenticated && !!wallet && (belowMin || insufficientBalance || Boolean(liq?.noLiquidity)))
 
   return (
     <div
@@ -437,9 +442,9 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
           borderRadius: 10,
           border: 'none',
           cursor: buttonDisabled ? 'not-allowed' : 'pointer',
-          opacity: buttonDisabled ? 0.45 : 1,
-          background: sideColor,
-          color: '#050507',
+          opacity: buttonDisabled && !insufficientBalance ? 0.45 : 1,
+          background: insufficientBalance ? '#22232A' : sideColor,
+          color: insufficientBalance ? '#71717A' : '#050507',
           fontSize: 13.5,
           fontWeight: 700,
           fontFamily: GEIST,

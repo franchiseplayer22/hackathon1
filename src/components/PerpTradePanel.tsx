@@ -116,6 +116,9 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
   const amount = Math.max(0, parseFloat(amountStr) || 0)
   const payPrice = payToken === 'USDC' ? 1 : solPrice
   const belowMin = amount < MIN_COLLATERAL_USD
+  const insufficientBalance = Boolean(
+    isCoreJlp && authenticated && wallet && activePayBalanceUsd != null && amount > activePayBalanceUsd + 0.01,
+  )
   const busy = phase.kind === 'signing' || phase.kind === 'submitting'
   const sideColor = side === 'long' ? LONG_GREEN : SHORT_RED
 
@@ -123,7 +126,7 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
   useEffect(() => {
     setQuote(null)
     setQuoteError(null)
-    if (!isJupCoin(coin) || !wallet || belowMin || !payPrice || phase.kind === 'done') return
+    if (!isJupCoin(coin) || !wallet || belowMin || insufficientBalance || !payPrice || phase.kind === 'done') return
     const ctrl = new AbortController()
     const t = window.setTimeout(() => {
       buildOpenPosition({
@@ -141,7 +144,7 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
         })
     }, 380)
     return () => { ctrl.abort(); window.clearTimeout(t) }
-  }, [coin, wallet?.address, side, leverage, maxLev, amount, payToken, payPrice, belowMin, phase.kind])
+  }, [coin, wallet?.address, side, leverage, maxLev, amount, payToken, payPrice, belowMin, insufficientBalance, phase.kind])
 
   const est = useMemo(() => {
     const px = stats?.price ?? 0
@@ -170,7 +173,7 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
     }
     if (!authenticated) { login(); return }
     if (!wallet) { connectWallet(); return }
-    if (belowMin || !payPrice || busy) return
+    if (belowMin || insufficientBalance || !payPrice || busy) return
     try {
       setPhase({ kind: 'signing' })
       const built = await buildOpenPosition({
@@ -201,13 +204,15 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
         ? 'Connect Solana wallet'
         : belowMin
           ? `Min $${MIN_COLLATERAL_USD} collateral`
-          : phase.kind === 'signing'
-            ? 'Confirm in wallet…'
-            : phase.kind === 'submitting'
-              ? 'Submitting…'
-              : `${side === 'long' ? 'Long' : 'Short'} ${coin} · ${leverage}×`
+          : insufficientBalance
+            ? 'Insufficient balance'
+            : phase.kind === 'signing'
+              ? 'Confirm in wallet…'
+              : phase.kind === 'submitting'
+                ? 'Submitting…'
+                : `${side === 'long' ? 'Long' : 'Short'} ${coin} · ${leverage}×`
 
-  const buttonDisabled = isCoreJlp && (busy || (authenticated && !!wallet && belowMin))
+  const buttonDisabled = isCoreJlp && (busy || (authenticated && !!wallet && (belowMin || insufficientBalance)))
 
   return (
     <div
@@ -502,9 +507,9 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
           borderRadius: 10,
           border: 'none',
           cursor: buttonDisabled ? 'not-allowed' : 'pointer',
-          opacity: buttonDisabled ? 0.45 : 1,
-          background: isCoreJlp ? sideColor : '#FFFFFF',
-          color: '#050507',
+          opacity: buttonDisabled && !insufficientBalance ? 0.45 : 1,
+          background: insufficientBalance ? '#22232A' : (isCoreJlp ? sideColor : '#FFFFFF'),
+          color: insufficientBalance ? '#71717A' : '#050507',
           fontSize: 13.5,
           fontWeight: 700,
           fontFamily: GEIST,

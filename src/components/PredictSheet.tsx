@@ -109,6 +109,9 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   const amount = Math.max(0, parseFloat(amountStr) || 0)
   const busy = phase.kind === 'swapping' || phase.kind === 'signing' || phase.kind === 'submitting'
   const belowMin = amount < MIN_ORDER_USD
+  const insufficientBalance = Boolean(
+    authenticated && wallet && totalSpendableUsd != null && amount > totalSpendableUsd + 0.01,
+  )
   const willAutoSwapSol = Boolean(
     balances && amount >= MIN_ORDER_USD && balances.usdc < amount - 0.01 && totalSpendableUsd != null && totalSpendableUsd >= amount,
   )
@@ -197,7 +200,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   useEffect(() => {
     setQuote(null)
     setQuoteError(null)
-    if (!wallet || belowMin || !tradable || blockedByLiquidity || phase.kind === 'done' || willAutoSwapSol) return
+    if (!wallet || belowMin || insufficientBalance || !tradable || blockedByLiquidity || phase.kind === 'done' || willAutoSwapSol) return
     const ctrl = new AbortController()
     const t = setTimeout(() => {
       buildBuyOrder({ ownerPubkey: wallet.address, marketId: activeMarketId, isYes, amountUsd: amount }, ctrl.signal)
@@ -205,7 +208,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
         .catch((e) => { if (!ctrl.signal.aborted) setQuoteError(e instanceof Error ? e.message : 'Quote failed') })
     }, 400)
     return () => { ctrl.abort(); clearTimeout(t) }
-  }, [wallet?.address, activeMarketId, isYes, amount, tradable, blockedByLiquidity, willAutoSwapSol])
+  }, [wallet?.address, activeMarketId, isYes, amount, tradable, blockedByLiquidity, willAutoSwapSol, insufficientBalance])
 
   const estContracts = quote?.contracts ?? (liquidity && liquidity.estContracts > 0 ? liquidity.estContracts : (price > 0 ? amount / price : 0))
   const payout = quote?.payoutUsd || estContracts
@@ -216,7 +219,7 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
   async function submit() {
     if (!authenticated) { login(); return }
     if (!wallet) { connectWallet(); return }
-    if (belowMin || !tradable || blockedByLiquidity || busy) return
+    if (belowMin || insufficientBalance || !tradable || blockedByLiquidity || busy) return
     try {
       await ensureUsdcForBet({
         wallet,
@@ -279,16 +282,18 @@ function PredictSheetInner({ prefill, onClose }: { prefill: PredictSheetPrefill;
             ? `Max liquidity ${fmtUsd(liquidity.totalAvailableUsd)}`
             : belowMin
               ? `Min ${fmtUsd(MIN_ORDER_USD)}`
-              : phase.kind === 'swapping'
-                ? 'Swapping SOL → USDC…'
-                : phase.kind === 'signing'
-                  ? 'Confirm in wallet…'
-                  : phase.kind === 'submitting'
-                    ? 'Submitting…'
-                    : willAutoSwapSol
-                      ? `Swap SOL & Buy ${sideLabel} · ${fmtUsd(amount)}`
-                      : `Buy ${sideLabel} · ${fmtUsd(amount)}`
-  const buttonDisabled = busy || (authenticated && !!wallet && (belowMin || !tradable || blockedByLiquidity))
+              : insufficientBalance
+                ? 'Insufficient balance'
+                : phase.kind === 'swapping'
+                  ? 'Swapping SOL → USDC…'
+                  : phase.kind === 'signing'
+                    ? 'Confirm in wallet…'
+                    : phase.kind === 'submitting'
+                      ? 'Submitting…'
+                      : willAutoSwapSol
+                        ? `Swap SOL & Buy ${sideLabel} · ${fmtUsd(amount)}`
+                        : `Buy ${sideLabel} · ${fmtUsd(amount)}`
+  const buttonDisabled = busy || (authenticated && !!wallet && (belowMin || insufficientBalance || !tradable || blockedByLiquidity))
 
   return (
     <div className={isDesktop ? 'modal-center-overlay' : 'modal-overlay'} onClick={busy ? undefined : onClose}>
