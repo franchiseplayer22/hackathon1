@@ -8,8 +8,9 @@
 import type { MarketRef, PredPositionRef } from '@/constants/models'
 import { USDC_MINT } from '@/lib/jupPerps'
 
-const BASE = 'https://api.jup.ag/prediction/v1'
-const API_KEY = (import.meta.env.VITE_JUP_API_KEY ?? '').trim()
+const PROXY = (import.meta.env.VITE_JUP_PROXY_URL ?? '').trim()
+const BASE = PROXY ? `${PROXY}/prediction/v1` : 'https://api.jup.ag/prediction/v1'
+const API_KEY = PROXY ? '' : (import.meta.env.VITE_JUP_API_KEY ?? '').trim()
 
 /** Jupiter rejects buys under $5. */
 export const MIN_ORDER_USD = 5
