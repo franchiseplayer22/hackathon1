@@ -1,0 +1,29 @@
+[package]
+name = "madlib"
+version = "0.1.0"
+description = "yuso Mad Lib markets (hackathon)"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "madlib"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[dependencies]
+anchor-lang = "0.31.1"
+anchor-spl = { version = "0.31.1", default-features = false, features = ["token"] }
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1

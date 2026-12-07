@@ -1,0 +1,56 @@
+# Mad Lib markets (hackathon): builds the Anchor program with the current Agave toolchain
+# and commits the .so files + logs to the `madlib-artifacts` branch.
+name: madlib-build
+on:
+  push:
+    branches: [madlib-build]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Agave (Solana) CLI
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Versions and devnet SBPF features
+        run: |
+          mkdir -p out
+          { solana --version; cargo-build-sbf --version; rustc --version; } 2>&1 | tee out/versions.txt
+          solana feature status -u devnet 2>&1 | grep -iE "sbpf|loader" | tee out/devnet-features.txt || true
+      - name: Build (default arch)
+        continue-on-error: true
+        working-directory: programs/madlib
+        run: |
+          set -o pipefail
+          cargo-build-sbf 2>&1 | tee ../../out/build-default.log
+          cp target/deploy/madlib.so ../../out/madlib-default.so
+      - name: Build (sbpf v3)
+        continue-on-error: true
+        working-directory: programs/madlib
+        run: |
+          set -o pipefail
+          cargo-build-sbf --arch v3 2>&1 | tee ../../out/build-v3.log
+          cp target/deploy/madlib.so ../../out/madlib-v3.so
+      - name: Build (sbpf v2)
+        continue-on-error: true
+        working-directory: programs/madlib
+        run: |
+          set -o pipefail
+          cargo-build-sbf --arch v2 2>&1 | tee ../../out/build-v2.log
+          cp target/deploy/madlib.so ../../out/madlib-v2.so
+      - name: Publish artifacts branch
+        if: always()
+        run: |
+          ls -la out
+          cd out
+          git init -q
+          git config user.name "madlib-ci"
+          git config user.email "madlib-ci@users.noreply.github.com"
+          git checkout -q -b madlib-artifacts
+          git add -A
+          git commit -q -m "madlib build ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" madlib-artifacts

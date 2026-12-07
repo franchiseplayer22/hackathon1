@@ -6,13 +6,13 @@
 // collateralized: the house funds a per-market vault up front, and `buy` rejects any trade that
 // would let worst-case payouts exceed vault funds.
 //
-// Built for Solana Playground (Anchor 0.29). The resolver is a trusted backend key for the
+// Built with Anchor (see programs/madlib/Cargo.toml) via .github/workflows/madlib-build.yml. The resolver is a trusted backend key for the
 // hackathon; an oracle (e.g. Switchboard) would replace it later.
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Mint, Token, TokenAccount, Transfer};
 
-declare_id!("11111111111111111111111111111111");
+declare_id!("J4VuaqE5PFKa8dHx6CCsnjd3FS3fywWUDVD1sUTD4HDv");
 
 const BPS: u64 = 10_000;
 const MIN_PRICE_BPS: i64 = 200; // 2¢
