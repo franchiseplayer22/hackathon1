@@ -4,6 +4,7 @@ import { usePrivy } from '@privy-io/react-auth'
 import { VersionedTransaction } from '@solana/web3.js'
 import { Wallet, Copy, Check, ExternalLink, RefreshCw, Mail, QrCode } from 'lucide-react'
 import PositionsPanel from '@/components/PositionsPanel'
+import WalletHome from '@/components/WalletHome'
 import { C } from '@/constants/tokens'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -212,196 +213,21 @@ export default function WalletView({ embedded = false, section = 'wallet' }: { e
       )}
 
       {section === 'wallet' && (
-      <>
-      {/* Balance card */}
-      <div style={{ margin: 16, backgroundColor: '#141416', borderRadius: 16, border: `1px solid ${C.divider}`, padding: '18px 18px 14px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-          <span style={{ fontSize: 12.5, color: C.secondary }}>
-            {walletSourceLabel ? `Solana Wallet · ${walletSourceLabel}` : 'Solana Wallet (SOL + USDC)'}
-          </span>
-          <span style={{ fontSize: 12, color: C.secondary, fontFamily: GEIST }}>
-            {fmtUsd(openNotionalUsd)} open
-          </span>
-        </div>
-        <div style={{ fontSize: 32, fontWeight: 700, color: '#fff', marginBottom: 10, fontFamily: GEIST }}>
-          {walletUsd != null ? fmtUsd(walletUsd) : '—'}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={() => openDeposit('SOL')}
-            className="pressable"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              background: '#FFFFFF',
-              color: '#000000',
-              border: 'none',
-              borderRadius: 20,
-              padding: '6px 13px',
-              fontSize: 12.5,
-              fontWeight: 700,
-              cursor: 'pointer',
-              fontFamily: GEIST,
-            }}
-          >
-            <QrCode size={13} strokeWidth={2.3} /> Deposit
-          </button>
-          {addr && (
-            <button
-              onClick={handleCopy}
-              style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: 20, padding: '6px 12px', cursor: 'pointer' }}
-            >
-              <span style={{ fontSize: 12, color: '#EDEDF0', fontFamily: GEIST, fontVariantNumeric: 'tabular-nums' }}>{shortAddr}</span>
-              {copied ? <Check size={12} color="#00C805" /> : <Copy size={12} color={C.secondary} />}
-            </button>
-          )}
-          {addr && (
-            <a
-              href={`https://solscan.io/account/${addr}`}
-              target="_blank"
-              rel="noreferrer"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'rgba(255,255,255,0.06)', borderRadius: 20, padding: '6px 10px', fontSize: 12, color: C.secondary, textDecoration: 'none' }}
-            >
-              Solscan <ExternalLink size={11} />
-            </a>
-          )}
-        </div>
-
-        <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.06)', fontSize: 12, color: unlocked ? '#00C805' : '#8E8E93', fontWeight: 500 }}>
-          {unlocked
-            ? 'Active position · posting & voting unlocked'
-            : `Open a $${MIN_POSITION_USD}+ Jupiter position to post & vote`}
-        </div>
-      </div>
-
-      {/* Cross-device sign-in & linked accounts */}
-      <div style={{ margin: '0 16px 14px', backgroundColor: '#141416', borderRadius: 14, border: `1px solid ${C.divider}`, padding: '12px 14px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
-          <span style={{ fontSize: 12, fontWeight: 600, color: '#EDEDF0' }}>Cross-device sign-in</span>
-          <span style={{ fontSize: 11, color: C.secondary }}>Desktop & mobile Safari</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          {linkedEmail ? (
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                background: 'rgba(0,200,5,0.09)',
-                border: '1px solid rgba(0,200,5,0.22)',
-                borderRadius: 20,
-                padding: '5px 10px',
-                fontSize: 12,
-                color: '#D8F5DA',
-                fontWeight: 500,
-              }}
-            >
-              <Check size={11} color="#00C805" />
-              <span style={{ maxWidth: 170, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{linkedEmail}</span>
-            </span>
-          ) : (
-            <button
-              onClick={() => linkEmail()}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                background: 'rgba(255,255,255,0.07)',
-                border: `1px solid ${C.divider}`,
-                borderRadius: 20,
-                padding: '5px 11px',
-                fontSize: 12,
-                color: '#EDEDF0',
-                fontWeight: 500,
-                cursor: 'pointer',
-              }}
-            >
-              <Mail size={11} color={C.secondary} /> Link Email
-            </button>
-          )}
-
-          {linkedGoogle ? (
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                background: 'rgba(0,200,5,0.09)',
-                border: '1px solid rgba(0,200,5,0.22)',
-                borderRadius: 20,
-                padding: '5px 10px',
-                fontSize: 12,
-                color: '#D8F5DA',
-                fontWeight: 500,
-              }}
-            >
-              <Check size={11} color="#00C805" /> Google
-            </span>
-          ) : (
-            <button
-              onClick={() => linkGoogle()}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                background: 'rgba(255,255,255,0.07)',
-                border: `1px solid ${C.divider}`,
-                borderRadius: 20,
-                padding: '5px 11px',
-                fontSize: 12,
-                color: '#EDEDF0',
-                fontWeight: 500,
-                cursor: 'pointer',
-              }}
-            >
-              + Link Google
-            </button>
-          )}
-
-          {hasExternalSolWallet ? (
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                background: 'rgba(0,200,5,0.09)',
-                border: '1px solid rgba(0,200,5,0.22)',
-                borderRadius: 20,
-                padding: '5px 10px',
-                fontSize: 12,
-                color: '#D8F5DA',
-                fontWeight: 500,
-              }}
-            >
-              <Check size={11} color="#00C805" /> Solana Wallet
-            </span>
-          ) : (
-            <button
-              onClick={() => linkWallet()}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                background: 'rgba(255,255,255,0.07)',
-                border: `1px solid ${C.divider}`,
-                borderRadius: 20,
-                padding: '5px 11px',
-                fontSize: 12,
-                color: '#EDEDF0',
-                fontWeight: 500,
-                cursor: 'pointer',
-              }}
-            >
-              <Wallet size={11} color={C.secondary} /> Link Solana Wallet
-            </button>
-          )}
-        </div>
-      </div>
-
-      </>
+        <WalletHome
+          address={addr}
+          signer={solWallet ?? null}
+          walletUsd={walletUsd}
+          unrealizedPnl={positions.reduce((t, p) => t + p.pnlUsd, 0) + livePreds.reduce((t, p) => t + p.pnlUsd, 0)}
+          closedTrades={closedTrades}
+          predPositions={predPositions}
+          loading={loading}
+          onRefresh={() => addr && refresh(addr)}
+          onDeposit={() => openDeposit('SOL')}
+          linked={{ email: linkedEmail, google: linkedGoogle, solanaWallet: hasExternalSolWallet }}
+          onLinkEmail={() => linkEmail()}
+          onLinkGoogle={() => linkGoogle()}
+          onLinkWallet={() => linkWallet()}
+        />
       )}
 
       {/* Tx feedback banner */}
@@ -436,45 +262,6 @@ export default function WalletView({ embedded = false, section = 'wallet' }: { e
       )}
 
 
-      {section === 'wallet' && (
-      <>
-      {/* Quick trade pills */}
-      <div style={{ display: 'flex', gap: 8, margin: '0 16px 16px' }}>
-        {(['SOL', 'ETH', 'BTC'] as JupCoin[]).map((c) => (
-          <button
-            key={c}
-            onClick={() => openTrade({ coin: c, side: 'long', leverage: 5 })}
-            className="pressable"
-            style={{
-              flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-              backgroundColor: '#141416', border: `1px solid ${C.divider}`, borderRadius: 12,
-              padding: '10px 8px', cursor: 'pointer',
-            }}
-          >
-            <img src={COIN_LOGO[c]} alt={c} style={{ width: 18, height: 18, borderRadius: '50%' }} />
-            <span style={{ fontSize: 13, fontWeight: 600, color: '#fff', fontFamily: GEIST }}>{c}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* PnL summary */}
-      <div style={{ margin: '0 16px 16px', display: 'flex', gap: 10 }}>
-        <div style={{ flex: 1, backgroundColor: '#141416', borderRadius: 12, border: `1px solid ${C.divider}`, padding: '12px 14px' }}>
-          <div style={{ fontSize: 11.5, color: C.secondary, marginBottom: 3 }}>On-Chain PnL</div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: totalPnlUsd >= 0 ? '#00C805' : '#EB2E2B', fontFamily: GEIST }}>
-            {fmtPnl(totalPnlUsd)}
-          </div>
-        </div>
-        <div style={{ flex: 1, backgroundColor: '#141416', borderRadius: 12, border: `1px solid ${C.divider}`, padding: '12px 14px' }}>
-          <div style={{ fontSize: 11.5, color: C.secondary, marginBottom: 3 }}>Open Positions</div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: '#fff', fontFamily: GEIST }}>
-            {positions.length + livePreds.length}
-          </div>
-        </div>
-      </div>
-
-      </>
-      )}
 
       {section === 'positions' && (
         <PositionsPanel
