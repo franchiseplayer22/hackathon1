@@ -12,20 +12,23 @@ import { TierUsername, TierIcon } from '@/components/TierBadge'
 import PostCard from '@/components/PostCard'
 import WalletView from '@/views/WalletView'
 
-type ProfileTab = 'posts' | 'positions' | 'wallet'
-const TABS: ProfileTab[] = ['posts', 'positions', 'wallet']
-const isTab = (t: string | null): t is ProfileTab => t === 'posts' || t === 'positions' || t === 'wallet'
+type ProfileTab = 'posts' | 'wallet'
+const TABS: ProfileTab[] = ['posts', 'wallet']
+// Old ?tab=positions links land on Wallet, where positions now live under Assets.
+const isTab = (t: string | null): t is ProfileTab => t === 'posts' || t === 'wallet'
+const toTab = (t: string | null): ProfileTab | null => (t === 'positions' ? 'wallet' : isTab(t) ? t : null)
 
 export default function ProfileView() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const { logout, authenticated } = usePrivy()
   const initialTab = params.get('tab')
-  const [tab, setTabState] = useState<ProfileTab>(isTab(initialTab) ? initialTab : 'posts')
+  const [tab, setTabState] = useState<ProfileTab>(toTab(initialTab) ?? 'posts')
 
   useEffect(() => {
     const t = params.get('tab')
-    if (isTab(t)) setTabState(t)
+    const next = toTab(t)
+    if (next) setTabState(next)
   }, [params])
 
   function setTab(next: ProfileTab) {
@@ -185,8 +188,6 @@ export default function ProfileView() {
 
       {tab === 'wallet' ? (
         <WalletView embedded />
-      ) : tab === 'positions' ? (
-        <WalletView embedded section="positions" />
       ) : myPosts.length === 0 ? (
         <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>No calls posted yet.</div>
       ) : (

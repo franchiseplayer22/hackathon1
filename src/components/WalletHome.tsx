@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Menu, Copy, Check, ExternalLink, Mail, Wallet, RefreshCw } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { COIN_LOGO } from '@/components/PostCard'
@@ -60,6 +60,7 @@ export default function WalletHome({
   onLinkEmail,
   onLinkGoogle,
   onLinkWallet,
+  positionsSlot,
 }: {
   address: string
   signer: { address: string; signTransaction: (tx: any) => Promise<any> } | null
@@ -74,6 +75,8 @@ export default function WalletHome({
   onLinkEmail: () => void
   onLinkGoogle: () => void
   onLinkWallet: () => void
+  /** Open/closed positions, shown under the token rows on the Assets tab. */
+  positionsSlot?: ReactNode
 }) {
   const [tab, setTab] = useState<'assets' | 'activity'>('assets')
   const [assets, setAssets] = useState<AssetRow[] | null>(null)
@@ -293,7 +296,16 @@ export default function WalletHome({
             </div>
           ))
         )
-      ) : activity.length === 0 ? (
+      ) : null}
+
+      {tab === 'assets' && positionsSlot && (
+        <>
+          <div style={{ padding: '22px 18px 2px', fontSize: 16.5, fontWeight: 500, color: '#fff', fontFamily: GEIST }}>Positions</div>
+          {positionsSlot}
+        </>
+      )}
+
+      {tab === 'assets' ? null : activity.length === 0 ? (
         <div style={{ padding: 28, textAlign: 'center', color: C.secondary, fontSize: 14, fontWeight: 300 }}>No activity yet.</div>
       ) : (
         activity.slice(0, 40).map((a) => (

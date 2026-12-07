@@ -43,7 +43,7 @@ function fmtPnl(val: number): string {
   return `${sign}$${abs.toFixed(2)}`
 }
 
-export default function WalletView({ embedded = false, section = 'wallet' }: { embedded?: boolean; section?: 'wallet' | 'positions' }) {
+export default function WalletView({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate()
   const { authenticated, user, linkEmail, linkGoogle, linkWallet } = usePrivy()
   const solWallet = useActiveSolanaWallet()
@@ -212,8 +212,7 @@ export default function WalletView({ embedded = false, section = 'wallet' }: { e
         </div>
       )}
 
-      {section === 'wallet' && (
-        <WalletHome
+      <WalletHome
           address={addr}
           signer={solWallet ?? null}
           walletUsd={walletUsd}
@@ -227,53 +226,50 @@ export default function WalletView({ embedded = false, section = 'wallet' }: { e
           onLinkEmail={() => linkEmail()}
           onLinkGoogle={() => linkGoogle()}
           onLinkWallet={() => linkWallet()}
+          positionsSlot={
+            <>
+            {/* Tx feedback banner */}
+            {txNotice && (
+              <div
+                style={{
+                  margin: '12px 16px 4px',
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  backgroundColor: txNotice.error ? 'rgba(235,46,43,0.12)' : 'rgba(0,200,5,0.1)',
+                  border: `1px solid ${txNotice.error ? 'rgba(235,46,43,0.35)' : 'rgba(0,200,5,0.3)'}`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  fontSize: 12.5,
+                  color: txNotice.error ? '#EB2E2B' : '#00C805',
+                }}
+              >
+                <span>{txNotice.error ?? txNotice.label}</span>
+                {txNotice.sig && (
+                  <a
+                    href={`https://solscan.io/tx/${txNotice.sig}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ color: '#fff', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 600, flexShrink: 0 }}
+                  >
+                    Solscan <ExternalLink size={11} />
+                  </a>
+                )}
+              </div>
+            )}
+              <PositionsPanel
+                positions={positions}
+                predPositions={predPositions}
+                closedTrades={closedTrades}
+                loading={loading}
+                busyPubkey={busyPubkey}
+                onClosePerp={handleClosePerp}
+                onSellOrClaimPred={handleSellOrClaimPred}
+              />
+            </>
+          }
         />
-      )}
-
-      {/* Tx feedback banner */}
-      {txNotice && (
-        <div
-          style={{
-            margin: '0 16px 14px',
-            padding: '10px 12px',
-            borderRadius: 10,
-            backgroundColor: txNotice.error ? 'rgba(235,46,43,0.12)' : 'rgba(0,200,5,0.1)',
-            border: `1px solid ${txNotice.error ? 'rgba(235,46,43,0.35)' : 'rgba(0,200,5,0.3)'}`,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-            fontSize: 12.5,
-            color: txNotice.error ? '#EB2E2B' : '#00C805',
-          }}
-        >
-          <span>{txNotice.error ?? txNotice.label}</span>
-          {txNotice.sig && (
-            <a
-              href={`https://solscan.io/tx/${txNotice.sig}`}
-              target="_blank"
-              rel="noreferrer"
-              style={{ color: '#fff', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 600, flexShrink: 0 }}
-            >
-              Solscan <ExternalLink size={11} />
-            </a>
-          )}
-        </div>
-      )}
-
-
-
-      {section === 'positions' && (
-        <PositionsPanel
-          positions={positions}
-          predPositions={predPositions}
-          closedTrades={closedTrades}
-          loading={loading}
-          busyPubkey={busyPubkey}
-          onClosePerp={handleClosePerp}
-          onSellOrClaimPred={handleSellOrClaimPred}
-        />
-      )}
     </div>
   )
 }
