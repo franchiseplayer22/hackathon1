@@ -33,6 +33,8 @@ jobs:
         run: |
           ls -la out
           cd out
+          # Build-output branch only: never let Vercel try to deploy it.
+          echo '{"git":{"deploymentEnabled":false}}' > vercel.json
           git init -q
           git config user.name "madlib-ci"
           git config user.email "madlib-ci@users.noreply.github.com"
