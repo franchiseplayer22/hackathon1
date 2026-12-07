@@ -9,10 +9,6 @@
     {
       "path": "/api/cron/sync-reels",
       "schedule": "0 12 * * *"
-    },
-    {
-      "path": "/api/madlib?action=keeper",
-      "schedule": "0 13 * * *"
     }
   ]
 }

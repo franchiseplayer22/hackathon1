@@ -74,27 +74,3 @@ VITE_SOLANA_RPC_URL=
 ```bash
 npm run build
 ```
-
----
-
-## Built during the hackathon: Mad Lib markets
-
-Prediction markets on things in your own life, created by filling in the blanks of a sentence and settled by public data feeds, never by a person saying it happened.
-
-> "It rains more than **0.5** inches in **Austin, Texas** on **Dec 20, 2026**."
-
-- **Tap compose → Mad Lib market:** pick a template, tap the blanks (place autocomplete, date picker, number stepper) and watch live odds. Post and place the first bet in one tap.
-- **Feed:** markets appear in the For you feed. Anyone can bet YES or NO and the house takes the other side. Prices move with net exposure.
-- **Settlement:** the resolver reads the data source after the event and settles on-chain, and winners claim. Rain uses Open-Meteo daily precipitation; earthquakes use the USGS catalog.
-
-**New in this hackathon:**
-| | |
-|---|---|
-| `programs/madlib/src/lib.rs` | Anchor program on devnet (`J4VuaqE5PFKa8dHx6CCsnjd3FS3fywWUDVD1sUTD4HDv`): fully collateralized house-backed markets, on-chain pricing (fair prob + margin + exposure skew), cutoff, per-wallet / per-market / per-region-per-day caps, resolve, claim, sweep |
-| `src/madlib/core/templates.ts` | Template registry. Each template is one entry: sentence, typed blanks, pricing (base rate + forecast), resolution, cutoff, data-source label |
-| `src/madlib/core/program.ts` | IDL-free program client (PDAs, instruction encoding, account decoding, pricing mirror) |
-| `api/madlib.ts` | Quote, create (house co-signs the fair price), buy, claim, faucet, keeper and resolver; the house pays all fees, so users need no SOL |
-| `src/madlib/MadLibComposer.tsx`, `src/madlib/MadLibCard.tsx` | Composer tab and feed card |
-| `scripts/madlib-setup.ts`, `scripts/madlib-e2e.ts` | Devnet setup and an end-to-end test (compose → post → second wallet bets → settle → claim) |
-
-**Trust model for the hackathon:** the resolver is a trusted backend key. An oracle (e.g. Switchboard) would replace it. Markets use devnet test USDC (a faucet is built into the composer and card). See `PLAN-madlibs.md`.

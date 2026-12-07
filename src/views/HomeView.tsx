@@ -12,9 +12,6 @@ import { rankAndFilterPosts } from '@/lib/ranking'
 import { postHasPosition } from '@/lib/postGate'
 import { useIsDesktop, useIsCompactSidebar } from '@/lib/useIsDesktop'
 import { useComposerStore } from '@/stores/useComposerStore'
-import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
-import MadLibCard from '@/madlib/MadLibCard'
-import { useMadlibStore } from '@/madlib/useMadlibStore'
 
 type Channel =
   | { kind: 'feed'; id: 'foryou' | 'tracked' }
@@ -49,16 +46,6 @@ export default function HomeView() {
 
   useEffect(() => { load({ sort: 'hot', holdersOnly: false }) }, [])
 
-  // Mad Lib markets (hackathon feature): interleaved into the For you feed.
-  const madlibMarkets = useMadlibStore((s) => s.markets)
-  const refreshMadlib = useMadlibStore((s) => s.refresh)
-  const madlibOwner = useActiveSolanaWallet()?.address ?? null
-  useEffect(() => {
-    refreshMadlib(madlibOwner)
-    const id = setInterval(() => refreshMadlib(madlibOwner), 20_000)
-    return () => clearInterval(id)
-  }, [madlibOwner])
-
   useEffect(() => {
     const keys = posts.map((p) => `post:${p.no}`)
     if (keys.length) loadVotes(keys, username)
@@ -85,12 +72,6 @@ export default function HomeView() {
   })
 
   const ranked = rankAndFilterPosts(boardPosts, { upvotes, downvotes }, { sort: 'hot', holdersOnly: false })
-  const showMadlib = channel.kind === 'feed' && channel.id === 'foryou'
-  // Open markets first (newest first), then settled ones; one market after every 3 posts.
-  const madlibFeed = showMadlib
-    ? [...madlibMarkets].sort((a, b) => (a.status === b.status ? b.createdAt - a.createdAt : a.status === 'open' ? -1 : 1))
-    : []
-  const MADLIB_EVERY = 3
 
   return (
     <div style={{ minHeight: '100%', backgroundColor: C.screen }}>
@@ -212,15 +193,12 @@ export default function HomeView() {
         <div style={{ padding: 40, textAlign: 'center', color: C.secondary, fontSize: 14 }}>
           Track traders from their profile to see their calls here.
         </div>
-      ) : ranked.length === 0 && madlibFeed.length === 0 ? (
+      ) : ranked.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center', color: C.secondary, fontSize: 14 }}>No posts yet.</div>
       ) : (
         <div style={isDesktop ? { paddingTop: 8 } : undefined}>
           {ranked.map((post, i) => (
             <Fragment key={post.no}>
-              {i % MADLIB_EVERY === 0 && madlibFeed[i / MADLIB_EVERY] && (
-                <MadLibCard market={madlibFeed[i / MADLIB_EVERY]} />
-              )}
               {isDesktop && i > 0 && <div className="post-sep" />}
               <PostCard
                 post={post}
@@ -228,9 +206,6 @@ export default function HomeView() {
                 onSelectBoard={(slug) => setChannel({ kind: 'board', slug })}
               />
             </Fragment>
-          ))}
-          {madlibFeed.slice(Math.ceil(ranked.length / MADLIB_EVERY)).map((m) => (
-            <MadLibCard key={m.address} market={m} />
           ))}
         </div>
       )}
