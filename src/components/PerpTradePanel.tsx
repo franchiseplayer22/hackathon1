@@ -5,7 +5,8 @@ import { ExternalLink } from 'lucide-react'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { usePositionStore } from '@/stores/usePositionStore'
 import { useDepositModalStore } from '@/stores/useDepositModalStore'
-import { fetchUsdcBalance } from '@/lib/portfolio'
+import { fetchWalletBalances, type WalletBalances } from '@/lib/portfolio'
+import { GAS_RESERVE_SOL } from '@/lib/jupSwap'
 import {
   buildOpenPosition,
   executeSignedTx,
@@ -62,10 +63,10 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
 
   const [leverage, setLeverage] = useState(5)
   const [amountStr, setAmountStr] = useState('50')
-  const [payToken, setPayToken] = useState<PayToken>('USDC')
+  const [payToken, setPayToken] = useState<PayToken>('SOL')
   const [stats, setStats] = useState<JupMarketStats | null>(null)
   const [solPrice, setSolPrice] = useState<number | null>(null)
-  const [usdcBalance, setUsdcBalance] = useState<number | null>(null)
+  const [balances, setBalances] = useState<WalletBalances | null>(null)
   const [quote, setQuote] = useState<OpenPositionQuote | null>(null)
   const [quoteError, setQuoteError] = useState<string | null>(null)
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
@@ -90,11 +91,27 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
   }, [coin])
 
   useEffect(() => {
-    if (!wallet?.address) { setUsdcBalance(null); return }
+    if (!wallet?.address) { setBalances(null); return }
     let active = true
-    fetchUsdcBalance(wallet.address).then((bal) => { if (active) setUsdcBalance(bal) }).catch(() => {})
+    fetchWalletBalances(wallet.address)
+      .then((bal) => {
+        if (!active) return
+        setBalances(bal)
+        // Auto-pick whichever asset actually has spendable funds
+        const spendableSolUsd = Math.max(0, bal.sol - GAS_RESERVE_SOL) * bal.solPrice
+        if (bal.usdc >= MIN_COLLATERAL_USD && spendableSolUsd < MIN_COLLATERAL_USD) {
+          setPayToken('USDC')
+        } else if (spendableSolUsd >= MIN_COLLATERAL_USD && bal.usdc < MIN_COLLATERAL_USD) {
+          setPayToken('SOL')
+        }
+      })
+      .catch(() => {})
     return () => { active = false }
   }, [wallet?.address])
+
+  const usdcBalance = balances?.usdc ?? null
+  const spendableSolUsd = balances ? Math.max(0, balances.sol - GAS_RESERVE_SOL) * balances.solPrice : null
+  const activePayBalanceUsd = payToken === 'SOL' ? spendableSolUsd : usdcBalance
 
   const amount = Math.max(0, parseFloat(amountStr) || 0)
   const payPrice = payToken === 'USDC' ? 1 : solPrice
@@ -137,7 +154,7 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
 
   const shown = quote ?? est
   const fees = quote ? quote.openFeeUsd + quote.priceImpactFeeUsd : null
-  const sliderMax = usdcBalance && usdcBalance >= MIN_COLLATERAL_USD ? usdcBalance : 500
+  const sliderMax = activePayBalanceUsd && activePayBalanceUsd >= MIN_COLLATERAL_USD ? activePayBalanceUsd : 500
   const sliderPct = Math.min(100, Math.max(0, Math.round((amount / sliderMax) * 100)))
   const coinQty = shown.entryPx > 0 ? shown.sizeUsd / shown.entryPx : 0
 
@@ -563,14 +580,20 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
           </div>
         )}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px solid #14141A' }}>
-          <span style={{ color: '#71717A' }}>Available USDC</span>
+          <span style={{ color: '#71717A' }}>Available {payToken}</span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <span style={{ color: '#E4E4E7', fontWeight: 500 }}>
-              {usdcBalance != null ? fmtUsd(usdcBalance) : '—'}
+              {payToken === 'SOL'
+                ? balances != null
+                  ? `${balances.sol.toFixed(3)} SOL`
+                  : '—'
+                : usdcBalance != null
+                  ? fmtUsd(usdcBalance)
+                  : '—'}
             </span>
             <button
               type="button"
-              onClick={() => useDepositModalStore.getState().open('USDC')}
+              onClick={() => useDepositModalStore.getState().open(payToken)}
               style={{
                 background: 'rgba(255,255,255,0.08)',
                 border: 'none',

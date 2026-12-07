@@ -6,7 +6,8 @@ import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { usePositionStore } from '@/stores/usePositionStore'
 import { useUpDownStore } from '@/stores/useUpDownStore'
 import { useDepositModalStore } from '@/stores/useDepositModalStore'
-import { fetchUsdcBalance } from '@/lib/portfolio'
+import { fetchWalletBalances, type WalletBalances } from '@/lib/portfolio'
+import { ensureUsdcForBet, GAS_RESERVE_SOL } from '@/lib/jupSwap'
 import {
   buildBuyOrder,
   executePredTx,
@@ -24,6 +25,7 @@ const QUICK_AMOUNTS = [10, 25, 50, 100]
 
 type Phase =
   | { kind: 'idle' }
+  | { kind: 'swapping' }
   | { kind: 'signing' }
   | { kind: 'submitting' }
   | { kind: 'done'; txid: string }
@@ -48,7 +50,7 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
   const bookMarketId = useUpDownStore((s) => s.bookMarketId)
 
   const [amountStr, setAmountStr] = useState('25')
-  const [usdcBalance, setUsdcBalance] = useState<number | null>(null)
+  const [balances, setBalances] = useState<WalletBalances | null>(null)
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -62,16 +64,23 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
   }, [round?.eventId, side])
 
   useEffect(() => {
-    if (!wallet?.address) { setUsdcBalance(null); return }
+    if (!wallet?.address) { setBalances(null); return }
     let active = true
-    fetchUsdcBalance(wallet.address).then((bal) => { if (active) setUsdcBalance(bal) }).catch(() => {})
+    fetchWalletBalances(wallet.address).then((bal) => { if (active) setBalances(bal) }).catch(() => {})
     return () => { active = false }
   }, [wallet?.address])
+
+  const usdcBalance = balances?.usdc ?? null
+  const spendableSolUsd = balances ? Math.max(0, balances.sol - GAS_RESERVE_SOL) * balances.solPrice : 0
+  const totalSpendableUsd = balances ? balances.usdc + spendableSolUsd : null
 
   const activeBook = round && bookMarketId === round.upMarket.marketId ? book : null
   const amount = Math.max(0, parseFloat(amountStr) || 0)
   const belowMin = amount < MIN_ORDER_USD
-  const busy = phase.kind === 'signing' || phase.kind === 'submitting'
+  const busy = phase.kind === 'swapping' || phase.kind === 'signing' || phase.kind === 'submitting'
+  const willAutoSwapSol = Boolean(
+    balances && amount >= MIN_ORDER_USD && balances.usdc < amount - 0.01 && totalSpendableUsd != null && totalSpendableUsd >= amount,
+  )
   const sideColor = side === 'up' ? UP_GREEN : DOWN_RED
 
   // Live best-ask & liquidity simulation from Jupiter CLOB
@@ -104,7 +113,7 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
     MIN_ORDER_USD,
     Math.min(
       bookMaxUsd >= MIN_ORDER_USD ? bookMaxUsd : 500,
-      usdcBalance != null && usdcBalance >= MIN_ORDER_USD ? usdcBalance : 500,
+      totalSpendableUsd != null && totalSpendableUsd >= MIN_ORDER_USD ? totalSpendableUsd : 500,
     ),
   )
   const sliderPct = Math.min(100, Math.max(0, Math.round((amount / sliderMax) * 100)))
@@ -125,6 +134,11 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
     if (!wallet) { connectWallet(); return }
     if (belowMin || busy) return
     try {
+      await ensureUsdcForBet({
+        wallet,
+        requiredUsd: amount,
+        onSwapping: () => setPhase({ kind: 'swapping' }),
+      })
       setPhase({ kind: 'signing' })
       const built = await buildBuyOrder({
         ownerPubkey: wallet.address,
@@ -138,6 +152,7 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
       const txid = await executePredTx(Buffer.from(signed.serialize()).toString('base64'), built.context)
       setPhase({ kind: 'done', txid })
       refreshPositions(wallet.address)
+      fetchWalletBalances(wallet.address).then(setBalances).catch(() => {})
     } catch (e) {
       setPhase({ kind: 'error', message: e instanceof Error ? e.message : 'Order failed' })
     }
@@ -151,11 +166,15 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
         ? 'Connect Solana wallet'
         : belowMin
           ? `Min $${MIN_ORDER_USD} order`
-          : phase.kind === 'signing'
-            ? 'Confirm in wallet…'
-            : phase.kind === 'submitting'
-              ? 'Submitting…'
-              : `Buy ${side === 'up' ? 'Up' : 'Down'} · ${fmtCents(avgPx)}`
+          : phase.kind === 'swapping'
+            ? 'Swapping SOL → USDC…'
+            : phase.kind === 'signing'
+              ? 'Confirm in wallet…'
+              : phase.kind === 'submitting'
+                ? 'Submitting…'
+                : willAutoSwapSol
+                  ? `Swap SOL & Buy ${side === 'up' ? 'Up' : 'Down'}`
+                  : `Buy ${side === 'up' ? 'Up' : 'Down'} · ${fmtCents(avgPx)}`
 
   const buttonDisabled = !round || busy || (authenticated && !!wallet && (belowMin || Boolean(liq?.noLiquidity)))
 
@@ -495,14 +514,20 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
           </span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px solid #14141A' }}>
-          <span style={{ color: '#71717A' }}>Available USDC</span>
+          <span style={{ color: '#71717A' }}>
+            {willAutoSwapSol ? 'Wallet (SOL auto-swap)' : 'Available Balance'}
+          </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <span style={{ color: '#E4E4E7', fontWeight: 500 }}>
-              {usdcBalance != null ? fmtUsd(usdcBalance) : '—'}
+              {totalSpendableUsd != null
+                ? fmtUsd(totalSpendableUsd)
+                : usdcBalance != null
+                  ? fmtUsd(usdcBalance)
+                  : '—'}
             </span>
             <button
               type="button"
-              onClick={() => useDepositModalStore.getState().open('USDC')}
+              onClick={() => useDepositModalStore.getState().open('SOL')}
               style={{
                 background: 'rgba(255,255,255,0.08)',
                 border: 'none',
