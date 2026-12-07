@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { useFullDesktop, useIsWideScreen } from '@/lib/useIsDesktop'
+import WaveLines from '@/components/WaveLines'
 
 /**
  * On desktop-sized windows, yuso renders its mobile app inside a phone frame,
@@ -14,6 +15,7 @@ export default function PhoneFrame({ children }: { children: ReactNode }) {
   if (!wide || full) return <>{children}</>
   return (
     <div className="pf-page">
+      <WaveLines />
       <SidePanel />
       <div className="pf-device">
         <div className="pf-screen">{children}</div>
@@ -57,7 +59,7 @@ function SidePanel() {
         </div>
         <div>
           <div className="pf-qr-title">Built for your phone</div>
-          <div className="pf-qr-sub">Scan to open this page on mobile. Or use it right here.</div>
+          <div className="pf-qr-sub">Scan to open this page on mobile, or use it right here.</div>
         </div>
       </div>
     </aside>
