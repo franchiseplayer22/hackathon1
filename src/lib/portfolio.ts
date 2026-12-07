@@ -5,6 +5,72 @@
 import { fetchJupPositions, fetchMarketStats, USDC_MINT, type JupPerpPosition } from '@/lib/jupPerps'
 import { fetchPredPositions, type PredPosition } from '@/lib/jupPredict'
 
+const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+const JUP_PRICE_BASE = (import.meta.env.VITE_JUP_API_KEY ?? '').trim()
+  ? 'https://api.jup.ag'
+  : 'https://lite-api.jup.ag'
+
+export interface ExtraToken {
+  mint: string
+  uiAmount: number
+  decimals: number
+  usd: number
+  isStable: boolean
+}
+
+async function fetchTokenPrices(mints: string[]): Promise<Record<string, number>> {
+  if (mints.length === 0) return {}
+  try {
+    const res = await fetch(`${JUP_PRICE_BASE}/price/v2?ids=${mints.join(',')}`)
+    if (!res.ok) return {}
+    const data = await res.json() as { data: Record<string, { price: string } | null> }
+    const out: Record<string, number> = {}
+    for (const [mint, info] of Object.entries(data.data ?? {})) {
+      if (info?.price) out[mint] = parseFloat(info.price) || 0
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+/** All non-USDC, non-zero-balance tokens in a wallet with USD prices. */
+export async function fetchExtraTokens(address: string): Promise<ExtraToken[]> {
+  const [{ PublicKey }, conn] = await Promise.all([import('@solana/web3.js'), getConnection()])
+  const owner = new PublicKey(address)
+  type ParsedAccounts = Awaited<ReturnType<typeof conn.getParsedTokenAccountsByOwner>>
+  const accounts: ParsedAccounts = await conn
+    .getParsedTokenAccountsByOwner(owner, { programId: new PublicKey(TOKEN_PROGRAM) })
+    .catch(() => ({ value: [], context: { slot: 0 } } as ParsedAccounts))
+
+  const raw: Array<{ mint: string; uiAmount: number; decimals: number }> = []
+  for (const a of accounts.value) {
+    const info = a.account.data.parsed?.info as Record<string, unknown> | undefined
+    const mint = info?.mint as string | undefined
+    const ta = info?.tokenAmount as Record<string, unknown> | undefined
+    const uiAmount = (ta?.uiAmount as number | null) ?? 0
+    const decimals = (ta?.decimals as number) ?? 6
+    if (mint && mint !== USDC_MINT && uiAmount > 0.001) {
+      raw.push({ mint, uiAmount, decimals })
+    }
+  }
+
+  if (raw.length === 0) return []
+  const prices = await fetchTokenPrices(raw.slice(0, 30).map((t) => t.mint))
+  return raw
+    .map((t) => {
+      const price = prices[t.mint] ?? 0
+      return {
+        mint: t.mint,
+        uiAmount: t.uiAmount,
+        decimals: t.decimals,
+        usd: t.uiAmount * price,
+        isStable: price >= 0.93 && price <= 1.07,
+      }
+    })
+    .filter((t) => t.usd > 0.01)
+}
+
 export const SOLANA_RPC =
   (import.meta.env.VITE_SOLANA_RPC_URL ?? '').trim() ||
   (typeof window !== 'undefined' && !import.meta.env.DEV

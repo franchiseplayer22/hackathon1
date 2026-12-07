@@ -9,7 +9,7 @@ import { usePositionStore } from '@/stores/usePositionStore'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { useMarketViewStore } from '@/stores/useMarketViewStore'
-import { fetchWalletBalances, type WalletBalances } from '@/lib/portfolio'
+import { fetchWalletBalances, fetchExtraTokens, type WalletBalances } from '@/lib/portfolio'
 import { ensureUsdcForBet, GAS_RESERVE_SOL } from '@/lib/jupSwap'
 import {
   buildBuyOrder,
@@ -94,6 +94,7 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
   const [isYes, setIsYes] = useState(true)
   const [amountStr, setAmountStr] = useState('10')
   const [balances, setBalances] = useState<WalletBalances | null>(null)
+  const [extraStablesUsd, setExtraStablesUsd] = useState(0)
   const [orderbook, setOrderbook] = useState<PredOrderbook | null>(null)
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
 
@@ -107,9 +108,12 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
   }, [market.marketId, isYes, tradeMode])
 
   useEffect(() => {
-    if (!wallet?.address) { setBalances(null); return }
+    if (!wallet?.address) { setBalances(null); setExtraStablesUsd(0); return }
     let active = true
     fetchWalletBalances(wallet.address).then((b) => { if (active) setBalances(b) }).catch(() => {})
+    fetchExtraTokens(wallet.address)
+      .then((tokens) => { if (active) setExtraStablesUsd(tokens.filter((t) => t.isStable).reduce((s, t) => s + t.usd, 0)) })
+      .catch(() => {})
     return () => { active = false }
   }, [wallet?.address])
 
@@ -127,13 +131,14 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
   }, [market.marketId])
 
   const spendableSolUsd = balances ? Math.max(0, balances.sol - GAS_RESERVE_SOL) * balances.solPrice : 0
-  const totalSpendableUsd = balances ? balances.usdc + spendableSolUsd : null
+  const totalSpendableUsd = balances ? balances.usdc + extraStablesUsd + spendableSolUsd : null
 
   const amount = Math.max(0, parseFloat(amountStr) || 0)
   const busy = phase.kind === 'swapping' || phase.kind === 'signing' || phase.kind === 'submitting'
   const belowMin = amount < MIN_ORDER_USD
   const insufficientBalance = Boolean(authenticated && wallet && totalSpendableUsd != null && amount > totalSpendableUsd + 0.01)
-  const willAutoSwapSol = Boolean(balances && amount >= MIN_ORDER_USD && balances.usdc < amount - 0.01 && totalSpendableUsd != null && totalSpendableUsd >= amount)
+  const willAutoSwap = Boolean(balances && amount >= MIN_ORDER_USD && balances.usdc < amount - 0.01 && totalSpendableUsd != null && totalSpendableUsd >= amount)
+  const willAutoSwapSol = willAutoSwap && extraStablesUsd < amount - balances!.usdc - 0.01
 
   const liquidity = useMemo(
     () => orderbook ? simulateBuyLiquidity(orderbook, isYes, amount) : null,
@@ -247,12 +252,12 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
               : insufficientBalance
                 ? 'Insufficient balance'
                 : phase.kind === 'swapping'
-                  ? 'Swapping SOL…'
+                  ? 'Swapping…'
                   : phase.kind === 'signing'
                     ? 'Confirm in wallet…'
                     : phase.kind === 'submitting'
                       ? 'Submitting…'
-                      : willAutoSwapSol
+                      : willAutoSwap
                         ? `Swap & Buy ${isYes ? outcomes[0] : outcomes[1]}`
                         : `Buy ${isYes ? outcomes[0] : outcomes[1]} · ${fmtUsd(amount)}`
 
@@ -407,7 +412,7 @@ export default function InlineMarketTradePanel({ market }: { market: PredMarket 
       {tradeMode === 'buy' && (phase.kind === 'swapping' || phase.kind === 'signing' || phase.kind === 'submitting') && (
         <div style={{ padding: '12px 0', textAlign: 'center', fontSize: 13, color: '#71767B' }}>
           <span className="spin" style={{ width: 16, height: 16, border: '2px solid #3A3A44', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', verticalAlign: 'middle', marginRight: 8 }} />
-          {phase.kind === 'swapping' ? 'Swapping SOL → USDC…' : phase.kind === 'signing' ? 'Confirm in wallet…' : 'Submitting…'}
+          {phase.kind === 'swapping' ? 'Swapping → USDC…' : phase.kind === 'signing' ? 'Confirm in wallet…' : 'Submitting…'}
         </div>
       )}
 

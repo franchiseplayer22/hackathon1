@@ -102,33 +102,55 @@ export async function executeSwapQuote(
 }
 
 /**
- * Ensures the wallet holds at least `requiredUsd` USDC before placing a Jupiter Prediction order.
- * If USDC is short and the user has enough SOL (keeping GAS_RESERVE_SOL for fees), automatically
- * swaps only the shortfall from SOL → USDC via Jupiter Swap and waits for confirmation.
+ * Ensures the wallet holds at least `requiredUsd` USDC before placing a bet.
+ * Priority: existing USDC → swap any other stablecoin → swap SOL.
  */
 export async function ensureUsdcForBet(p: {
   wallet: SignableSolanaWallet
   requiredUsd: number
-  onSwapping?: (solApprox: number) => void
+  onSwapping?: (fromToken: string, approx: number) => void
 }): Promise<{ swapped: boolean; sig?: string }> {
-  const balances = await fetchWalletBalances(p.wallet.address)
-  if (balances.usdc >= p.requiredUsd - 0.01) {
-    return { swapped: false }
+  const { fetchExtraTokens } = await import('@/lib/portfolio')
+  const [balances, extras] = await Promise.all([
+    fetchWalletBalances(p.wallet.address),
+    fetchExtraTokens(p.wallet.address).catch(() => [] as import('@/lib/portfolio').ExtraToken[]),
+  ])
+
+  if (balances.usdc >= p.requiredUsd - 0.01) return { swapped: false }
+
+  const shortfall = Math.max(0.5, p.requiredUsd - balances.usdc)
+
+  // Try stablecoin swap first (JupUSD, USDT, etc.) — cheaper than SOL swap
+  const stables = extras.filter((t) => t.isStable && t.usd >= shortfall * 0.98)
+  const bestStable = stables.sort((a, b) => a.usd - b.usd).find((t) => t.usd >= shortfall * 0.98)
+  if (bestStable) {
+    const atomicNeeded = Math.ceil(Math.min(bestStable.uiAmount, shortfall * 1.02) * Math.pow(10, bestStable.decimals))
+    p.onSwapping?.(bestStable.mint, bestStable.uiAmount)
+    const quote = await fetchSwapQuote({
+      inputMint: bestStable.mint,
+      outputMint: USDC_MINT,
+      amountAtomic: String(Math.max(1, atomicNeeded)),
+      slippageBps: 100,
+    })
+    const sig = await executeSwapQuote(p.wallet, quote)
+    await new Promise((r) => setTimeout(r, 700))
+    return { swapped: true, sig }
   }
 
-  const shortfallUsdc = Math.max(0.5, p.requiredUsd - balances.usdc)
+  // Fall back to SOL
   const spendableSol = Math.max(0, balances.sol - GAS_RESERVE_SOL)
   const solPrice = balances.solPrice > 0 ? balances.solPrice : 150
-  // +2% buffer so slippage never leaves us cents short of requiredUsd
-  const neededSol = (shortfallUsdc * 1.02) / solPrice
+  const neededSol = (shortfall * 1.02) / solPrice
 
   if (spendableSol < neededSol) {
+    const stableTotal = extras.filter((t) => t.isStable).reduce((s, t) => s + t.usd, 0)
+    const totalAvail = balances.usdc + stableTotal + spendableSol * solPrice
     throw new Error(
-      `Insufficient balance (need ~$${shortfallUsdc.toFixed(2)} more USDC or ~${(neededSol + GAS_RESERVE_SOL).toFixed(3)} SOL). Tap Deposit to fund.`,
+      `Insufficient balance ($${totalAvail.toFixed(2)} available, need $${p.requiredUsd.toFixed(2)}). Tap Deposit to fund.`,
     )
   }
 
-  p.onSwapping?.(neededSol)
+  p.onSwapping?.('SOL', neededSol)
   const lamports = Math.max(1_000_000, Math.ceil(neededSol * 1e9))
   const quote = await fetchSwapQuote({
     inputMint: SOL_MINT,
@@ -137,7 +159,6 @@ export async function ensureUsdcForBet(p: {
     slippageBps: 100,
   })
   const sig = await executeSwapQuote(p.wallet, quote)
-  // Brief pause so RPC & Jupiter API see the settled USDC ATA balance
   await new Promise((r) => setTimeout(r, 700))
   return { swapped: true, sig }
 }

@@ -6,7 +6,7 @@ import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { usePositionStore } from '@/stores/usePositionStore'
 import { useUpDownStore } from '@/stores/useUpDownStore'
 import { useDepositModalStore } from '@/stores/useDepositModalStore'
-import { fetchWalletBalances, type WalletBalances } from '@/lib/portfolio'
+import { fetchWalletBalances, fetchExtraTokens, type WalletBalances } from '@/lib/portfolio'
 import { ensureUsdcForBet, GAS_RESERVE_SOL } from '@/lib/jupSwap'
 import {
   buildBuyOrder,
@@ -55,6 +55,7 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
   const [tradeMode, setTradeMode] = useState<'buy' | 'sell'>('buy')
   const [amountStr, setAmountStr] = useState('25')
   const [balances, setBalances] = useState<WalletBalances | null>(null)
+  const [extraStablesUsd, setExtraStablesUsd] = useState(0)
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -68,15 +69,18 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
   }, [round?.eventId, side, tradeMode])
 
   useEffect(() => {
-    if (!wallet?.address) { setBalances(null); return }
+    if (!wallet?.address) { setBalances(null); setExtraStablesUsd(0); return }
     let active = true
     fetchWalletBalances(wallet.address).then((bal) => { if (active) setBalances(bal) }).catch(() => {})
+    fetchExtraTokens(wallet.address)
+      .then((tokens) => { if (active) setExtraStablesUsd(tokens.filter((t) => t.isStable).reduce((s, t) => s + t.usd, 0)) })
+      .catch(() => {})
     return () => { active = false }
   }, [wallet?.address])
 
   const usdcBalance = balances?.usdc ?? null
   const spendableSolUsd = balances ? Math.max(0, balances.sol - GAS_RESERVE_SOL) * balances.solPrice : 0
-  const totalSpendableUsd = balances ? balances.usdc + spendableSolUsd : null
+  const totalSpendableUsd = balances ? balances.usdc + extraStablesUsd + spendableSolUsd : null
 
   const targetMarketIdForSell =
     side === 'up'
@@ -93,9 +97,10 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
     authenticated && wallet && totalSpendableUsd != null && amount > totalSpendableUsd + 0.01,
   )
   const busy = phase.kind === 'swapping' || phase.kind === 'signing' || phase.kind === 'submitting'
-  const willAutoSwapSol = Boolean(
+  const willAutoSwap = Boolean(
     balances && amount >= MIN_ORDER_USD && balances.usdc < amount - 0.01 && totalSpendableUsd != null && totalSpendableUsd >= amount,
   )
+  const willAutoSwapSol = willAutoSwap && extraStablesUsd < amount - (balances?.usdc ?? 0) - 0.01
   const sideColor = side === 'up' ? UP_GREEN : DOWN_RED
 
   // Live best-ask & liquidity simulation from Jupiter CLOB
@@ -211,13 +216,13 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
           : insufficientBalance
             ? 'Insufficient balance'
             : phase.kind === 'swapping'
-              ? 'Swapping SOL → USDC…'
+              ? 'Swapping → USDC…'
               : phase.kind === 'signing'
                 ? 'Confirm in wallet…'
                 : phase.kind === 'submitting'
                   ? 'Submitting…'
-                  : willAutoSwapSol
-                    ? `Swap SOL & Buy ${side === 'up' ? 'Up' : 'Down'}`
+                  : willAutoSwap
+                    ? `Swap & Buy ${side === 'up' ? 'Up' : 'Down'}`
                     : `Buy ${side === 'up' ? 'Up' : 'Down'} · ${fmtCents(avgPx)}`
 
   const buttonDisabled = !round || busy || (authenticated && !!wallet && (belowMin || insufficientBalance || Boolean(liq?.noLiquidity)))
@@ -704,7 +709,7 @@ export default function UpDownTradePanel({ round, side, onSideChange }: UpDownTr
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px solid #14141A' }}>
           <span style={{ color: '#71717A' }}>
-            {willAutoSwapSol ? 'Wallet (SOL auto-swap)' : 'Available Balance'}
+            {willAutoSwap ? 'Wallet (auto-swap)' : 'Available Balance'}
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <span style={{ color: '#E4E4E7', fontWeight: 500 }}>
