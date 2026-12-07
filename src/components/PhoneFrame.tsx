@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import QRCode from 'qrcode'
-import { Monitor } from 'lucide-react'
-import { setFullDesktop, useFullDesktop, useIsWideScreen } from '@/lib/useIsDesktop'
+import { useFullDesktop, useIsWideScreen } from '@/lib/useIsDesktop'
 
 /**
  * On desktop-sized windows, yuso renders its mobile app inside a phone frame,
@@ -61,10 +60,6 @@ function SidePanel() {
           <div className="pf-qr-sub">Scan to open this page on mobile. Or use it right here.</div>
         </div>
       </div>
-
-      <button type="button" className="pf-desktop-btn" onClick={() => setFullDesktop(true)}>
-        <Monitor size={16} /> Open full desktop terminal
-      </button>
     </aside>
   )
 }

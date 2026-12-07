@@ -18,18 +18,14 @@ function useMediaQuery(query: string): boolean {
   return matches
 }
 
-/* ── View mode: on wide screens yuso shows the mobile app inside a phone frame by default.
-   Visitors can opt into the full desktop terminal (persisted), or force it with ?desktop=1. ── */
-const FULL_DESKTOP_KEY = 'yuso:full-desktop'
+/* ── View mode: on wide screens yuso always shows the mobile app inside a phone frame.
+   The legacy desktop layout is only reachable via a hidden ?desktop=1 dev flag (not persisted). ── */
 const listeners = new Set<() => void>()
 
 function readInitialFullDesktop(): boolean {
   if (typeof window === 'undefined') return false
   try {
-    const param = new URLSearchParams(window.location.search).get('desktop')
-    if (param === '1') return true
-    if (param === '0') return false
-    return window.localStorage.getItem(FULL_DESKTOP_KEY) === '1'
+    return new URLSearchParams(window.location.search).get('desktop') === '1'
   } catch {
     return false
   }
@@ -39,7 +35,6 @@ let fullDesktop = readInitialFullDesktop()
 
 export function setFullDesktop(value: boolean) {
   fullDesktop = value
-  try { window.localStorage.setItem(FULL_DESKTOP_KEY, value ? '1' : '0') } catch { /* private mode */ }
   listeners.forEach((l) => l())
 }
 

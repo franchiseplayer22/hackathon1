@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { usePrivy } from '@privy-io/react-auth'
 import { VersionedTransaction } from '@solana/web3.js'
 import { Wallet, Copy, Check, ExternalLink, RefreshCw, Mail, QrCode } from 'lucide-react'
+import PositionsPanel from '@/components/PositionsPanel'
 import { C } from '@/constants/tokens'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { useAuthStore } from '@/stores/useAuthStore'
@@ -41,7 +42,7 @@ function fmtPnl(val: number): string {
   return `${sign}$${abs.toFixed(2)}`
 }
 
-export default function WalletView({ embedded = false }: { embedded?: boolean }) {
+export default function WalletView({ embedded = false, section = 'wallet' }: { embedded?: boolean; section?: 'wallet' | 'positions' }) {
   const navigate = useNavigate()
   const { authenticated, user, linkEmail, linkGoogle, linkWallet } = usePrivy()
   const solWallet = useActiveSolanaWallet()
@@ -210,6 +211,8 @@ export default function WalletView({ embedded = false }: { embedded?: boolean })
         </div>
       )}
 
+      {section === 'wallet' && (
+      <>
       {/* Balance card */}
       <div style={{ margin: 16, backgroundColor: '#141416', borderRadius: 16, border: `1px solid ${C.divider}`, padding: '18px 18px 14px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -398,6 +401,9 @@ export default function WalletView({ embedded = false }: { embedded?: boolean })
         </div>
       </div>
 
+      </>
+      )}
+
       {/* Tx feedback banner */}
       {txNotice && (
         <div
@@ -429,6 +435,9 @@ export default function WalletView({ embedded = false }: { embedded?: boolean })
         </div>
       )}
 
+
+      {section === 'wallet' && (
+      <>
       {/* Quick trade pills */}
       <div style={{ display: 'flex', gap: 8, margin: '0 16px 16px' }}>
         {(['SOL', 'ETH', 'BTC'] as JupCoin[]).map((c) => (
@@ -464,171 +473,19 @@ export default function WalletView({ embedded = false }: { embedded?: boolean })
         </div>
       </div>
 
-      {/* Jupiter Perps positions */}
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ padding: '10px 16px', borderTop: `1px solid ${C.divider}`, borderBottom: `1px solid ${C.divider}` }}>
-          <span style={{ fontSize: 13.5, fontWeight: 600, color: '#fff' }}>Jupiter Perps</span>
-        </div>
-        {positions.length === 0 ? (
-          <div style={{ padding: '20px 16px', textAlign: 'center', color: C.secondary, fontSize: 13.5 }}>
-            No open Jupiter Perps positions.
-          </div>
-        ) : (
-          positions.map((pos) => {
-            const closing = busyPubkey === pos.pubkey
-            return (
-              <div
-                key={pos.pubkey}
-                onClick={() => openTrade({ coin: (['SOL', 'ETH', 'BTC'].includes(pos.coin) ? pos.coin : 'SOL') as JupCoin, side: pos.side, leverage: Math.max(2, Math.round(pos.leverage)) })}
-                style={{ padding: '12px 16px', borderBottom: `1px solid ${C.divider}`, cursor: 'pointer' }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {COIN_LOGO[pos.coin] && <img src={COIN_LOGO[pos.coin]} alt={pos.coin} style={{ width: 20, height: 20, borderRadius: '50%' }} />}
-                    <span style={{ fontSize: 14, fontWeight: 600, color: '#fff', fontFamily: GEIST }}>{pos.coin}-PERP</span>
-                    <span style={{ fontSize: 12.5, fontWeight: 600, color: pos.side === 'long' ? '#00C805' : '#EB2E2B' }}>
-                      {pos.side === 'long' ? 'Long' : 'Short'} {pos.leverage.toFixed(1)}×
-                    </span>
-                  </div>
-                  <span style={{ fontSize: 14, fontWeight: 600, color: pos.pnlUsd >= 0 ? '#00C805' : '#EB2E2B', fontFamily: GEIST }}>
-                    {fmtPnl(pos.pnlUsd)}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <span style={{ fontSize: 12, color: C.secondary, fontFamily: GEIST }}>
-                    Size {fmtUsd(pos.sizeUsd)} · Entry ${pos.entryPx.toFixed(2)}
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} onClick={(e) => e.stopPropagation()}>
-                    <a
-                      href={`https://solscan.io/account/${pos.pubkey}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ fontSize: 11.5, color: C.secondary, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                    >
-                      Solscan <ExternalLink size={10} />
-                    </a>
-                    <button
-                      onClick={() => handleClosePerp(pos)}
-                      disabled={Boolean(busyPubkey)}
-                      style={{
-                        background: 'rgba(235,46,43,0.14)',
-                        border: '1px solid rgba(235,46,43,0.45)',
-                        borderRadius: 999,
-                        padding: '3px 11px',
-                        fontSize: 11.5,
-                        fontWeight: 600,
-                        color: '#EB2E2B',
-                        cursor: busyPubkey ? 'wait' : 'pointer',
-                        opacity: busyPubkey && !closing ? 0.5 : 1,
-                      }}
-                    >
-                      {closing ? 'Closing…' : 'Close'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )
-          })
-        )}
-      </div>
-
-      {/* Jupiter Prediction Market positions */}
-      {(livePreds.length > 0 || settledPreds.length > 0) && (
-        <div style={{ marginBottom: 16 }}>
-          <div style={{ padding: '10px 16px', borderTop: `1px solid ${C.divider}`, borderBottom: `1px solid ${C.divider}` }}>
-            <span style={{ fontSize: 13.5, fontWeight: 600, color: '#fff' }}>Prediction Markets</span>
-          </div>
-          {[...livePreds, ...settledPreds].map((pos) => {
-            const actionable = isLivePred(pos) || pos.claimable
-            const busy = busyPubkey === pos.pubkey
-            return (
-              <div
-                key={pos.pubkey}
-                onClick={() => navigate(`/market/${pos.eventId || pos.marketId}`)}
-                style={{ padding: '12px 16px', borderBottom: `1px solid ${C.divider}`, cursor: 'pointer' }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 4 }}>
-                  <div style={{ fontSize: 13.5, color: '#fff', flex: 1, minWidth: 0 }} className="line-clamp-1">
-                    {pos.eventTitle || pos.title || pos.marketId}
-                  </div>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: pos.pnlUsd >= 0 ? '#00C805' : '#EB2E2B', fontFamily: GEIST, flexShrink: 0 }}>
-                    {fmtPnl(pos.pnlUsd)}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <span style={{ fontSize: 12, color: C.secondary, fontFamily: GEIST }}>
-                    {pos.isYes ? 'Yes' : 'No'} @ {fmtCents(pos.avgPx)} · {fmtUsd(pos.valueUsd || pos.costUsd)}
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} onClick={(e) => e.stopPropagation()}>
-                    <a
-                      href={`https://solscan.io/account/${pos.pubkey}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ fontSize: 11.5, color: C.secondary, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                    >
-                      Solscan <ExternalLink size={10} />
-                    </a>
-                    {actionable && (
-                      <button
-                        onClick={() => handleSellOrClaimPred(pos)}
-                        disabled={Boolean(busyPubkey)}
-                        style={{
-                          background: pos.claimable ? 'rgba(0,200,5,0.16)' : 'rgba(235,46,43,0.14)',
-                          border: `1px solid ${pos.claimable ? 'rgba(0,200,5,0.45)' : 'rgba(235,46,43,0.45)'}`,
-                          borderRadius: 999,
-                          padding: '3px 11px',
-                          fontSize: 11.5,
-                          fontWeight: 600,
-                          color: pos.claimable ? '#00C805' : '#EB2E2B',
-                          cursor: busyPubkey ? 'wait' : 'pointer',
-                        }}
-                      >
-                        {busy ? (pos.claimable ? 'Claiming…' : 'Selling…') : pos.claimable ? 'Claim' : 'Sell'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
+      </>
       )}
 
-      {/* Closed Jupiter Perps history */}
-      {closedTrades.length > 0 && (
-        <div>
-          <div style={{ padding: '10px 16px', borderTop: `1px solid ${C.divider}`, borderBottom: `1px solid ${C.divider}` }}>
-            <span style={{ fontSize: 13.5, fontWeight: 600, color: '#fff' }}>Settled Perp Trades</span>
-          </div>
-          {closedTrades.slice(0, 20).map((t, i) => (
-            <div
-              key={t.txHash || `${t.positionPubkey}-${i}`}
-              style={{ padding: '10px 16px', borderBottom: `1px solid ${C.divider}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
-            >
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, color: '#fff', fontFamily: GEIST }}>
-                  {t.coin}-PERP · {t.side === 'long' ? 'Long' : 'Short'} · {t.action}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, fontSize: 11.5, color: C.secondary, fontFamily: GEIST }}>
-                  {t.exitPx > 0 && <span>Exit ${t.exitPx.toFixed(2)}</span>}
-                  {t.txHash && (
-                    <a
-                      href={`https://solscan.io/tx/${t.txHash}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ color: C.secondary, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                    >
-                      Solscan <ExternalLink size={10} />
-                    </a>
-                  )}
-                </div>
-              </div>
-              <div style={{ fontSize: 13.5, fontWeight: 600, color: t.pnlUsd >= 0 ? '#00C805' : '#EB2E2B', fontFamily: GEIST }}>
-                {fmtPnl(t.pnlUsd)}
-              </div>
-            </div>
-          ))}
-        </div>
+      {section === 'positions' && (
+        <PositionsPanel
+          positions={positions}
+          predPositions={predPositions}
+          closedTrades={closedTrades}
+          loading={loading}
+          busyPubkey={busyPubkey}
+          onClosePerp={handleClosePerp}
+          onSellOrClaimPred={handleSellOrClaimPred}
+        />
       )}
     </div>
   )

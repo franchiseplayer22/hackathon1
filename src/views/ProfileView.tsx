@@ -6,27 +6,26 @@ import { C } from '@/constants/tokens'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { usePositionStore } from '@/stores/usePositionStore'
-import { useVoteStore } from '@/stores/useVoteStore'
 import { useDepositModalStore } from '@/stores/useDepositModalStore'
 import { computeUserTier, formatTierPnl } from '@/lib/tiers'
 import { TierUsername, TierIcon } from '@/components/TierBadge'
 import PostCard from '@/components/PostCard'
 import WalletView from '@/views/WalletView'
 
-type ProfileTab = 'posts' | 'wallet' | 'likes'
+type ProfileTab = 'posts' | 'positions' | 'wallet'
+const TABS: ProfileTab[] = ['posts', 'positions', 'wallet']
+const isTab = (t: string | null): t is ProfileTab => t === 'posts' || t === 'positions' || t === 'wallet'
 
 export default function ProfileView() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const { logout, authenticated } = usePrivy()
   const initialTab = params.get('tab')
-  const [tab, setTabState] = useState<ProfileTab>(
-    initialTab === 'wallet' ? 'wallet' : initialTab === 'likes' ? 'likes' : 'posts',
-  )
+  const [tab, setTabState] = useState<ProfileTab>(isTab(initialTab) ? initialTab : 'posts')
 
   useEffect(() => {
     const t = params.get('tab')
-    if (t === 'wallet' || t === 'likes' || t === 'posts') setTabState(t)
+    if (isTab(t)) setTabState(t)
   }, [params])
 
   function setTab(next: ProfileTab) {
@@ -43,14 +42,11 @@ export default function ProfileView() {
   const walletUsd = usePositionStore((s) => s.walletUsd)
   const netPnl = usePositionStore((s) => s.totalPnlUsd)
   const resolvedCount = usePositionStore((s) => s.resolvedCount)
-  const getLikesByUser = useVoteStore((s) => s.getLikesByUser)
   const openDeposit = useDepositModalStore((s) => s.open)
 
   const myPosts = posts
     .filter((p) => !p.replyTo && p.posterId?.toLowerCase() === username?.toLowerCase())
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-
-  const myLikes = username ? getLikesByUser(username) : []
 
   const tierStats = { netPnl, resolvedCount }
   const tier = computeUserTier(tierStats)
@@ -167,9 +163,9 @@ export default function ProfileView() {
         </div>
       </div>
 
-      {/* Posts | Wallet | Likes tabs */}
+      {/* Posts | Positions | Wallet tabs */}
       <div style={{ display: 'flex', borderTop: `1px solid ${C.divider}`, borderBottom: `1px solid ${C.divider}` }}>
-        {(['posts', 'wallet', 'likes'] as ProfileTab[]).map((t) => (
+        {TABS.map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -189,38 +185,12 @@ export default function ProfileView() {
 
       {tab === 'wallet' ? (
         <WalletView embedded />
-      ) : tab === 'posts' ? (
-        myPosts.length === 0 ? (
-          <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>No calls posted yet.</div>
-        ) : (
-          myPosts.map((post) => <PostCard key={post.no} post={post} showMarket />)
-        )
-      ) : myLikes.length === 0 ? (
-        <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>
-          No public likes yet. Dislikes stay anonymous.
-        </div>
+      ) : tab === 'positions' ? (
+        <WalletView embedded section="positions" />
+      ) : myPosts.length === 0 ? (
+        <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>No calls posted yet.</div>
       ) : (
-        myLikes.map((like) => {
-          const postNo = Number(like.postKey.replace('post:', ''))
-          const post = posts.find((p) => p.no === postNo)
-          return (
-            <div key={like.postKey} style={{ borderBottom: `1px solid ${C.divider}` }}>
-              <div style={{ padding: '10px 14px 2px', fontSize: 11.5, color: '#8E8E93' }}>
-                liked · {like.positionLabel ?? 'holds open position'}
-              </div>
-              {post ? (
-                <PostCard post={post} showMarket />
-              ) : (
-                <div
-                  onClick={() => navigate(`/post/${postNo}`)}
-                  style={{ padding: '8px 14px 12px', fontSize: 13, color: '#fff', cursor: 'pointer' }}
-                >
-                  View post #{postNo}
-                </div>
-              )}
-            </div>
-          )
-        })
+        myPosts.map((post) => <PostCard key={post.no} post={post} showMarket />)
       )}
     </div>
   )

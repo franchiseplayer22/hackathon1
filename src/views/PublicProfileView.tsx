@@ -7,12 +7,14 @@ import { TierUsername, TierIcon } from '@/components/TierBadge'
 import { useFeedStore } from '@/stores/useFeedStore'
 import { useFollowStore } from '@/stores/useFollowStore'
 import { useAuthStore } from '@/stores/useAuthStore'
-import { useVoteStore } from '@/stores/useVoteStore'
+import PositionsPanel from '@/components/PositionsPanel'
+import { fetchJupPositions, fetchJupClosedTrades, type JupPerpPosition, type JupClosedTrade } from '@/lib/jupPerps'
+import { fetchPredPositions, type PredPosition } from '@/lib/jupPredict'
 import { findUserByUsername } from '@/lib/auth'
 import { computeUserTier, formatTierPnl } from '@/lib/tiers'
 import type { ProfileMeta } from '@/lib/auth'
 
-type ProfileTab = 'posts' | 'likes'
+type ProfileTab = 'posts' | 'positions'
 
 export default function PublicProfileView() {
   const { username: targetUser } = useParams<{ username: string }>()
@@ -25,7 +27,10 @@ export default function PublicProfileView() {
   const followingMap = useFollowStore((s) => s.followingMap)
   const loadProfileFollows = useFollowStore((s) => s.loadProfileFollows)
   const toggleFollow = useFollowStore((s) => s.toggleFollow)
-  const getLikesByUser = useVoteStore((s) => s.getLikesByUser)
+  const [walletAddr, setWalletAddr] = useState<string | null>(null)
+  const [pos, setPos] = useState<{ perps: JupPerpPosition[]; preds: PredPosition[]; closed: JupClosedTrade[]; loading: boolean }>(
+    { perps: [], preds: [], closed: [], loading: false },
+  )
   const [profile, setProfile] = useState<ProfileMeta | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -40,6 +45,8 @@ export default function PublicProfileView() {
     setLoading(true)
     findUserByUsername(targetUser)
       .then((data) => {
+        // Only real Solana addresses (legacy rows may hold an EVM 0x address)
+        setWalletAddr(data?.address && !data.address.startsWith('0x') ? data.address : null)
         if (data) setProfile({
           displayName: data.display_name ?? '',
           bio: data.bio ?? '',
@@ -59,7 +66,23 @@ export default function PublicProfileView() {
     .filter((p) => !p.replyTo && p.posterId?.toLowerCase() === targetKey)
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
 
-  const userLikes = targetUser ? getLikesByUser(targetUser) : []
+
+  const positionsHidden = profile?.showPositions === false
+
+  // Load this trader's on-chain Jupiter positions when the Positions tab opens
+  useEffect(() => {
+    if (tab !== 'positions' || !walletAddr || positionsHidden) return
+    const ctrl = new AbortController()
+    setPos((p) => ({ ...p, loading: true }))
+    Promise.all([
+      fetchJupPositions(walletAddr, ctrl.signal).catch(() => [] as JupPerpPosition[]),
+      fetchPredPositions(walletAddr).catch(() => [] as PredPosition[]),
+      fetchJupClosedTrades(walletAddr, ctrl.signal).catch(() => [] as JupClosedTrade[]),
+    ]).then(([perps, preds, closed]) => {
+      if (!ctrl.signal.aborted) setPos({ perps, preds, closed, loading: false })
+    })
+    return () => ctrl.abort()
+  }, [tab, walletAddr, positionsHidden])
 
   return (
     <div style={{ minHeight: '100%', backgroundColor: C.screen }}>
@@ -139,9 +162,9 @@ export default function PublicProfileView() {
         </div>
       </div>
 
-      {/* Posts | Likes tabs */}
+      {/* Posts | Positions tabs */}
       <div style={{ display: 'flex', borderTop: `1px solid ${C.divider}`, borderBottom: `1px solid ${C.divider}` }}>
-        {(['posts', 'likes'] as ProfileTab[]).map((t) => (
+        {(['posts', 'positions'] as ProfileTab[]).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -169,32 +192,18 @@ export default function PublicProfileView() {
         ) : (
           userPosts.map((post) => <PostCard key={post.no} post={post} showMarket />)
         )
-      ) : userLikes.length === 0 ? (
-        <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>
-          No public likes yet.
-        </div>
+      ) : positionsHidden ? (
+        <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>This trader keeps positions private.</div>
+      ) : !walletAddr && !loading ? (
+        <div style={{ padding: 32, textAlign: 'center', color: C.secondary, fontSize: 14 }}>No Solana wallet linked yet.</div>
       ) : (
-        userLikes.map((like) => {
-          const postNo = Number(like.postKey.replace('post:', ''))
-          const post = posts.find((p) => p.no === postNo)
-          return (
-            <div key={like.postKey} style={{ borderBottom: `1px solid ${C.divider}` }}>
-              <div style={{ padding: '10px 14px 2px', fontSize: 11.5, color: '#8E8E93' }}>
-                liked · {like.positionLabel ?? 'holds open position'}
-              </div>
-              {post ? (
-                <PostCard post={post} showMarket />
-              ) : (
-                <div
-                  onClick={() => navigate(`/post/${postNo}`)}
-                  style={{ padding: '8px 14px 12px', fontSize: 13, color: '#fff', cursor: 'pointer' }}
-                >
-                  View post #{postNo}
-                </div>
-              )}
-            </div>
-          )
-        })
+        <PositionsPanel
+          positions={pos.perps}
+          predPositions={pos.preds}
+          closedTrades={pos.closed}
+          loading={pos.loading || loading}
+          emptyActive="No open positions right now."
+        />
       )}
     </div>
   )
