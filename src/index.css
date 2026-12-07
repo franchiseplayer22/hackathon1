@@ -534,10 +534,33 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
   .desk-rail-terminal {
     width: 272px;
     display: flex;
-    flex-direction: column-reverse;
+    flex-direction: column;
     gap: 12px;
-    overflow: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
   }
+  .desk-rail-terminal::-webkit-scrollbar { display: none; }
+  .desk-rail-terminal > * {
+    flex-shrink: 0;
+    max-height: none !important;
+  }
+  .desk-rail-terminal > :last-child {
+    order: -1;
+  }
+  .desk-rail-terminal > :first-child {
+    height: 360px !important;
+  }
+}
+
+/* Never show native browser up/down spinner arrows on numeric inputs */
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
 }
 
 /* Forced compact icon rail on pro terminal pages (/perp/*) so chart + orderbook get full width */

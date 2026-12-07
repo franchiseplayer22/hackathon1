@@ -220,8 +220,10 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
         flexDirection: 'column',
         gap: 12,
         alignSelf: 'start',
+        flexShrink: 0,
         maxHeight: '100%',
-        overflow: 'hidden',
+        overflowY: 'auto',
+        scrollbarWidth: 'none',
         fontFamily: GEIST,
         fontVariantNumeric: 'tabular-nums',
       }}
@@ -333,12 +335,10 @@ export default function PerpTradePanel({ coin, side, onSideChange }: PerpTradePa
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <input
-            type="number"
+            type="text"
             inputMode="decimal"
-            min={0}
-            step="any"
             value={amountStr}
-            onChange={(e) => { setAmountStr(e.target.value); setPhase({ kind: 'idle' }) }}
+            onChange={(e) => { setAmountStr(e.target.value.replace(/[^0-9.]/g, '')); setPhase({ kind: 'idle' }) }}
             placeholder="0.00"
             style={{
               width: '100%',
