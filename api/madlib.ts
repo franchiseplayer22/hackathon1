@@ -57,9 +57,9 @@ import {
   usdc,
   type ConfigAccount,
   type MarketAccount,
-} from '../src/madlib/core/program'
-import { MADLIB_DEFAULT_RPC } from '../src/madlib/core/constants'
-import { paramsHash, specFromMarket, templateById, type BlankValues } from '../src/madlib/core/templates'
+} from '../src/madlib/core/program.js'
+import { MADLIB_DEFAULT_RPC } from '../src/madlib/core/constants.js'
+import { paramsHash, specFromMarket, templateById, type BlankValues } from '../src/madlib/core/templates.js'
 
 const FAUCET_AMOUNT = 25 // test USDC per request
 const MAX_BET_USD = 50

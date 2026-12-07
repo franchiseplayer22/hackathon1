@@ -3,7 +3,7 @@
 // Pure module with relative imports only: shared by src/ (browser) and api/ (Vercel functions).
 
 import { PublicKey, SystemProgram, SYSVAR_RENT_PUBKEY, TransactionInstruction } from '@solana/web3.js'
-import { MADLIB_PROGRAM_ID, MADLIB_MINT } from './constants'
+import { MADLIB_PROGRAM_ID, MADLIB_MINT } from './constants.js'
 
 export const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
 export const ASSOCIATED_TOKEN_PROGRAM_ID = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
