@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { Post } from '@/constants/models'
 import { useFeedStore } from '@/stores/useFeedStore'
+import { useMarketViewStore } from '@/stores/useMarketViewStore'
 import { COIN_LOGO, fmtPerpPnl, relativeTime } from '@/components/PostCard'
 import { resolveHandle } from '@/lib/handles'
 import { isPerpCoin } from '@/lib/jupPerps'
@@ -12,6 +13,7 @@ import PerpOrderBook from '@/components/PerpOrderBook'
 import PerpTradePanel from '@/components/PerpTradePanel'
 import UpDownOrderBook from '@/components/UpDownOrderBook'
 import UpDownTradePanel from '@/components/UpDownTradePanel'
+import InlineMarketTradePanel from '@/components/InlineMarketTradePanel'
 
 const GEIST = "'Geist', system-ui, sans-serif"
 
@@ -132,6 +134,7 @@ export default function RightRail() {
   const [windowMode, setWindowMode] = useState<'24h' | '7d'>('24h')
   const [predRows, setPredRows] = useState<PredRailRow[]>([])
   const [tradeSide, setTradeSide] = useState<'long' | 'short'>('long')
+  const marketForPanel = useMarketViewStore((s) => s.market)
 
   const perpMatch = pathname.match(/^\/perp\/([A-Za-z0-9]+)/)
   const rawTerminalCoin = perpMatch ? perpMatch[1].toUpperCase() : null
@@ -234,7 +237,12 @@ export default function RightRail() {
 
   return (
     <aside className="desk-rail">
-      {/* On /market/*: Live Predictions quick-switch (max 2 cards total) */}
+      {/* On /market/*: Inline trade panel */}
+      {isMarketPage && marketForPanel && marketForPanel.status === 'open' && (
+        <InlineMarketTradePanel key={marketForPanel.marketId} market={marketForPanel} />
+      )}
+
+      {/* On /market/*: Live Predictions quick-switch */}
       {isMarketPage && predRows.length > 0 && (
         <div className="rail-card">
           <div className="rail-title">

@@ -14,6 +14,8 @@ import { useVoteStore } from '@/stores/useVoteStore'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { usePositionStore } from '@/stores/usePositionStore'
 import { usePredictSheetStore } from '@/stores/usePredictSheetStore'
+import { useMarketViewStore } from '@/stores/useMarketViewStore'
+import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useActiveSolanaWallet } from '@/lib/useActiveSolanaWallet'
 import { canPost, MIN_POSITION_USD } from '@/lib/postGate'
 import {
@@ -83,6 +85,9 @@ export default function MarketView() {
   const predPositions = usePositionStore((s) => s.predPositions)
   const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
 
+  const isDesktop = useIsDesktop()
+  const setMarketForPanel = useMarketViewStore((s) => s.setMarket)
+
   const isJup = isJupMarketId(slug)
   const loading = isJup && !market && !loadError
 
@@ -131,6 +136,11 @@ export default function MarketView() {
     const id = setInterval(load, 15_000)
     return () => { ctrl.abort(); clearInterval(id) }
   }, [slug])
+
+  useEffect(() => {
+    if (market) setMarketForPanel(market, event)
+    return () => setMarketForPanel(null)
+  }, [market?.marketId, event?.eventId])
 
   const siblings = useMemo(() => {
     if (!event || event.markets.length <= 1) return []
@@ -683,8 +693,8 @@ export default function MarketView() {
         </div>
       )}
 
-      {/* Sticky Bottom Predict CTA */}
-      {leadMarket && !resolved && open && (
+      {/* Sticky Bottom Predict CTA — mobile only (desktop trade panel is in RightRail) */}
+      {!isDesktop && leadMarket && !resolved && open && (
         <div
           style={{
             position: 'sticky', bottom: 0, zIndex: 15,
@@ -692,19 +702,24 @@ export default function MarketView() {
             background: 'linear-gradient(to top, #060607 65%, rgba(6, 6, 7, 0))',
           }}
         >
-          <button
-            type="button"
-            onClick={() => openBet({ marketId: leadMarket.marketId, isYes: true })}
-            className="trade-submit"
-            style={{
-              height: 46,
-              background: '#15994E',
-              color: '#fff',
-              boxShadow: '0 4px 20px rgba(21, 153, 78, 0.35)',
-            }}
-          >
-            Predict
-          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => openBet({ marketId: leadMarket.marketId, isYes: true })}
+              className="trade-submit"
+              style={{ flex: 1, height: 46, background: YES, color: '#fff', boxShadow: '0 4px 20px rgba(21,153,78,0.3)' }}
+            >
+              {multi ? 'Buy' : `${outcomes[0]} ${market?.buyYes ? fmtCents(market.buyYes) : ''}`}
+            </button>
+            <button
+              type="button"
+              onClick={() => openBet({ marketId: leadMarket.marketId, isYes: false })}
+              className="trade-submit"
+              style={{ flex: 1, height: 46, background: NO, color: '#fff', boxShadow: '0 4px 20px rgba(201,59,68,0.3)' }}
+            >
+              {multi ? 'No' : `${outcomes[1]} ${market?.buyNo ? fmtCents(market.buyNo) : ''}`}
+            </button>
+          </div>
         </div>
       )}
 
