@@ -6,9 +6,9 @@ import { fetchJupPositions, fetchMarketStats, USDC_MINT, type JupPerpPosition } 
 import { fetchPredPositions, type PredPosition } from '@/lib/jupPredict'
 
 const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
-const JUP_PRICE_BASE = (import.meta.env.VITE_JUP_API_KEY ?? '').trim()
-  ? 'https://api.jup.ag'
-  : 'https://lite-api.jup.ag'
+const JUP_SWAP_BASE = (import.meta.env.VITE_JUP_API_KEY ?? '').trim()
+  ? 'https://api.jup.ag/swap/v1'
+  : 'https://lite-api.jup.ag/swap/v1'
 
 export interface ExtraToken {
   mint: string
@@ -18,23 +18,27 @@ export interface ExtraToken {
   isStable: boolean
 }
 
-async function fetchTokenPrices(mints: string[]): Promise<Record<string, number>> {
-  if (mints.length === 0) return {}
+/** Get USD value for a token by quoting it against USDC via Jupiter swap. */
+async function quoteTokenToUsdc(mint: string, uiAmount: number, decimals: number): Promise<number> {
   try {
-    const res = await fetch(`${JUP_PRICE_BASE}/price/v2?ids=${mints.join(',')}`)
-    if (!res.ok) return {}
-    const data = await res.json() as { data: Record<string, { price: string } | null> }
-    const out: Record<string, number> = {}
-    for (const [mint, info] of Object.entries(data.data ?? {})) {
-      if (info?.price) out[mint] = parseFloat(info.price) || 0
-    }
-    return out
+    const atomic = Math.floor(uiAmount * Math.pow(10, decimals))
+    if (atomic < 1) return 0
+    const qs = new URLSearchParams({
+      inputMint: mint,
+      outputMint: USDC_MINT,
+      amount: String(atomic),
+      slippageBps: '200',
+    })
+    const res = await fetch(`${JUP_SWAP_BASE}/quote?${qs}`)
+    if (!res.ok) return 0
+    const q = await res.json() as { outAmount?: string; inAmount?: string }
+    return parseInt(q.outAmount ?? '0') / 1_000_000
   } catch {
-    return {}
+    return 0
   }
 }
 
-/** All non-USDC, non-zero-balance tokens in a wallet with USD prices. */
+/** All non-USDC, non-zero-balance tokens in a wallet with USD values via swap quotes. */
 export async function fetchExtraTokens(address: string): Promise<ExtraToken[]> {
   const [{ PublicKey }, conn] = await Promise.all([import('@solana/web3.js'), getConnection()])
   const owner = new PublicKey(address)
@@ -56,19 +60,23 @@ export async function fetchExtraTokens(address: string): Promise<ExtraToken[]> {
   }
 
   if (raw.length === 0) return []
-  const prices = await fetchTokenPrices(raw.slice(0, 30).map((t) => t.mint))
-  return raw
-    .map((t) => {
-      const price = prices[t.mint] ?? 0
+
+  // Quote each token against USDC in parallel (cap at 10 tokens)
+  const results = await Promise.all(
+    raw.slice(0, 10).map(async (t) => {
+      const usd = await quoteTokenToUsdc(t.mint, t.uiAmount, t.decimals)
+      const pricePerToken = t.uiAmount > 0 ? usd / t.uiAmount : 0
       return {
         mint: t.mint,
         uiAmount: t.uiAmount,
         decimals: t.decimals,
-        usd: t.uiAmount * price,
-        isStable: price >= 0.93 && price <= 1.07,
+        usd,
+        isStable: pricePerToken >= 0.93 && pricePerToken <= 1.07,
       }
-    })
-    .filter((t) => t.usd > 0.01)
+    }),
+  )
+
+  return results.filter((t) => t.usd > 0.01)
 }
 
 export const SOLANA_RPC =
