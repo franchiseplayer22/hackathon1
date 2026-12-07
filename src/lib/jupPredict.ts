@@ -9,8 +9,9 @@ import type { MarketRef, PredPositionRef } from '@/constants/models'
 import { USDC_MINT } from '@/lib/jupPerps'
 
 const PROXY = (import.meta.env.VITE_JUP_PROXY_URL ?? '').trim()
-const BASE = PROXY ? `${PROXY}/prediction/v1` : 'https://api.jup.ag/prediction/v1'
-const API_KEY = PROXY ? '' : (import.meta.env.VITE_JUP_API_KEY ?? '').trim()
+const BASE = 'https://api.jup.ag/prediction/v1'
+const WRITE_BASE = PROXY ? `${PROXY}/prediction/v1` : BASE
+const API_KEY = (import.meta.env.VITE_JUP_API_KEY ?? '').trim()
 
 /** Jupiter rejects buys under $5. */
 export const MIN_ORDER_USD = 5
@@ -38,10 +39,12 @@ async function readError(res: Response): Promise<string> {
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const isWrite = init.method === 'POST' || init.method === 'PUT' || init.method === 'DELETE'
+  const base = isWrite ? WRITE_BASE : BASE
   const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined) }
-  if (API_KEY) headers['x-api-key'] = API_KEY
+  if (API_KEY && !isWrite) headers['x-api-key'] = API_KEY
   if (init.body) headers['content-type'] = 'application/json'
-  const res = await fetch(`${BASE}${path}`, { ...init, headers })
+  const res = await fetch(`${base}${path}`, { ...init, headers })
   if (!res.ok) throw new Error(await readError(res))
   return res.json() as Promise<T>
 }
