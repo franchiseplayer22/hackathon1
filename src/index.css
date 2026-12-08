@@ -760,6 +760,8 @@ input[type='number'] {
   overflow: hidden;
 }
 .pf-page > .pf-side, .pf-page > .pf-device { position: relative; z-index: 1; }
+/* Desktop presentation renders at 80% so the phone and pitch sit comfortably on laptop screens. */
+.pf-page > .pf-side, .pf-page > .pf-device { zoom: 0.8; }
 .pf-device {
   flex-shrink: 0;
   padding: 10px;
