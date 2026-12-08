@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronDown, Check, Share2 } from 'lucide-react'
+import { ChevronDown, ChevronLeft, Check, Share2 } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import PostCard, { COIN_LOGO, fmtPerpPnl } from '@/components/PostCard'
 import PerpCandleChart, { CANDLE_DOWN, CANDLE_UP } from '@/components/PerpCandleChart'
@@ -320,6 +320,20 @@ export default function PerpView() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 16px' }}>
+          {/* Back: previous screen, or the feed when the chart was opened directly */}
+          <button
+            type="button"
+            aria-label="Back"
+            className="pressable"
+            onClick={() => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate('/feed'))}
+            style={{
+              width: 32, height: 32, flexShrink: 0, marginRight: -4, borderRadius: 999,
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              backgroundColor: '#141418', border: '1px solid rgba(255,255,255,0.16)', cursor: 'pointer',
+            }}
+          >
+            <ChevronLeft size={18} color="#fff" />
+          </button>
           {/* Mode Switcher Dropdown (Perps <-> Up / Down) */}
           <div ref={modeMenuRef} style={{ position: 'relative', flexShrink: 0 }}>
             <button
