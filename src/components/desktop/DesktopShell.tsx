@@ -58,7 +58,7 @@ function PerpRow({ coin, onClick }: { coin: PerpCoin; onClick: () => void }) {
         ? `$${p.toFixed(2)}`
         : `$${p.toFixed(3)}`
   return (
-    <button className="side-row" onClick={onClick} title={`${coin}-PERP${stats ? ` · ${fmtRowPx(stats.price)}` : ''}`}>
+    <button className="side-row" onClick={onClick} aria-label={`${coin}-PERP${stats ? ` · ${fmtRowPx(stats.price)}` : ''}`}>
       <img src={COIN_LOGO[coin]} alt={coin} style={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
       <span className="side-row-name" style={{ fontWeight: 700 }}>{coin}</span>
       <span className="side-num" style={{ color: '#71767B' }}>
@@ -156,13 +156,13 @@ export default function DesktopShell() {
         </form>
 
         <div ref={menuRef} style={{ justifySelf: 'end', display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
-          <button className="desk-icon-btn" title="Phone view" onClick={() => setFullDesktop(false)}>
+          <button className="desk-icon-btn" aria-label="Phone view" onClick={() => setFullDesktop(false)}>
             <Smartphone size={20} />
           </button>
-          <button className="desk-create" onClick={() => showComposer(activeBoard ?? 'crypto')} title="Create post">
+          <button className="desk-create" onClick={() => showComposer(activeBoard ?? 'crypto')} aria-label="Create post">
             <Plus size={20} /> <span className="desk-create-label">Create</span>
           </button>
-          <button className="desk-icon-btn" title="Notifications" onClick={() => navigate('/notifications')}>
+          <button className="desk-icon-btn" aria-label="Notifications" onClick={() => navigate('/notifications')}>
             <Bell size={21} />
           </button>
           <button
@@ -171,7 +171,7 @@ export default function DesktopShell() {
               setOpenMenu(null)
               openDeposit('SOL')
             }}
-            title="Deposit Solana (QR)"
+            aria-label="Deposit Solana (QR)"
             className="pressable"
             style={{
               height: 32,
@@ -195,7 +195,7 @@ export default function DesktopShell() {
           <button
             type="button"
             onClick={() => setOpenMenu((m) => (m === 'wallet' ? null : 'wallet'))}
-            title="Wallet balance, open exposure & deposit"
+            aria-label="Wallet balance, open exposure & deposit"
             style={{
               height: 32,
               padding: '0 12px',
@@ -218,7 +218,7 @@ export default function DesktopShell() {
           <button
             type="button"
             onClick={() => setOpenMenu((m) => (m === 'profile' ? null : 'profile'))}
-            title="Account & deposit"
+            aria-label="Account & deposit"
             style={{
               width: 34,
               height: 34,
@@ -526,7 +526,7 @@ export default function DesktopShell() {
           {NAV.map(({ path, icon: Icon, label }) => {
             const active = path === '/feed' ? isHomeFeed : pathname === path || pathname.startsWith(path + '/')
             return (
-              <button key={path} className={`desk-nav-item${active ? ' active' : ''}`} onClick={() => navigate(path)} title={label}>
+              <button key={path} className={`desk-nav-item${active ? ' active' : ''}`} onClick={() => navigate(path)} aria-label={label}>
                 <Icon size={20} strokeWidth={active ? 2.4 : 1.8} />
                 <span className="desk-nav-label">{label}</span>
               </button>

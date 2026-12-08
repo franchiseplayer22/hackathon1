@@ -171,7 +171,7 @@ export default function WalletHome({
         <button
           type="button"
           onClick={copyAddress}
-          title="Copy address"
+          aria-label="Copy address"
           style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: C.secondary, fontFamily: MONO, fontSize: 13 }}
         >
           {shortAddr}

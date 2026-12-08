@@ -345,7 +345,7 @@ export default function PerpOrderBook({
             <button
               type="button"
               onClick={cycleSigFigs}
-              title="Price grouping precision"
+              aria-label="Price grouping precision"
               style={{
                 height: 22,
                 padding: '0 7px',
@@ -365,7 +365,7 @@ export default function PerpOrderBook({
           <button
             type="button"
             onClick={() => setUnit((u) => (u === 'USD' ? 'COIN' : 'USD'))}
-            title="Toggle USD / base size"
+            aria-label="Toggle USD / base size"
             style={{
               height: 22,
               padding: '0 7px',

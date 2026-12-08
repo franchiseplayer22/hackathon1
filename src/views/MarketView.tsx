@@ -347,7 +347,7 @@ export default function MarketView() {
           >
             <button
               type="button"
-              title="Market rules"
+              aria-label="Market rules"
               onClick={() => {
                 setTab('Rules')
                 tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -358,7 +358,7 @@ export default function MarketView() {
             </button>
             <button
               type="button"
-              title="Share market"
+              aria-label="Share market"
               onClick={() => navigator.share?.({ title, url: window.location.href }).catch(() => navigator.clipboard?.writeText(window.location.href).catch(() => {}))}
               style={{ width: 34, height: 32, background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
             >

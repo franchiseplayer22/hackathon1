@@ -113,7 +113,7 @@ export default function MarketEmbed({
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 10.5, color: '#7C7C88', textDecoration: 'none' }}
-                  title="Verify on Solscan"
+                  aria-label="Verify on Solscan"
                 >
                   Solscan <ExternalLink size={9.5} />
                 </a>

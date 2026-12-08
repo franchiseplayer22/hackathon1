@@ -421,7 +421,7 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
   border-right: 1px solid var(--divider);
   overflow-y: auto;
   padding: 16px 16px 40px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   scrollbar-color: #2A2A30 transparent;
 }
 
@@ -474,7 +474,7 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   scrollbar-color: #2A2A30 transparent;
 }
 
@@ -502,7 +502,7 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
   height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   scrollbar-color: #2A2A30 transparent;
 }
 
@@ -807,3 +807,7 @@ input[type='number'] {
   .pf-device { padding: 0; border: none; border-radius: 0; background: none; }
   .pf-screen { --app-h: calc(100dvh - 48px); border-radius: 24px; }
 }
+
+/* No native scrollbars anywhere in the app: every surface still scrolls by touch, wheel and keys. */
+* { scrollbar-width: none !important; -ms-overflow-style: none; }
+*::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }

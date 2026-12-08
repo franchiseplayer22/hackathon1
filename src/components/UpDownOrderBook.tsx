@@ -188,7 +188,7 @@ export default function UpDownOrderBook({
         <button
           type="button"
           onClick={() => setUnit((u) => (u === 'USD' ? 'SHARES' : 'USD'))}
-          title="Toggle USD / Shares"
+          aria-label="Toggle USD / Shares"
           style={{
             height: 22,
             padding: '0 7px',

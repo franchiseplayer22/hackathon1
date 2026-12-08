@@ -208,7 +208,7 @@ function TradeSheetInner({ prefill, onClose }: { prefill: TradeSheetPrefill; onC
           </div>
           <button
             type="button"
-            title={showChart ? 'Hide chart' : 'Show live chart'}
+            aria-label={showChart ? 'Hide chart' : 'Show live chart'}
             onClick={() => setShowChart((v) => !v)}
             style={{
               height: 30, padding: '0 9px', borderRadius: 999,
@@ -223,7 +223,7 @@ function TradeSheetInner({ prefill, onClose }: { prefill: TradeSheetPrefill; onC
           </button>
           <button
             type="button"
-            title="Open full chart"
+            aria-label="Open full chart"
             onClick={() => { onClose(); navigate(`/perp/${coin}`) }}
             style={{
               height: 30, padding: '0 10px', borderRadius: 999,

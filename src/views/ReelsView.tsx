@@ -239,7 +239,6 @@ function DesktopVideoPlayer({
           onToggleMute()
         }}
         aria-label={muted ? 'Unmute video' : 'Mute video'}
-        title={muted ? 'Unmute (M)' : 'Mute (M)'}
         style={{
           position: 'absolute',
           right: 10,
@@ -414,7 +413,7 @@ function DesktopReelSlide({
               target="_blank"
               rel="noreferrer"
               style={{ color: '#8E8E93', display: 'inline-flex', padding: 4 }}
-              title="Open on X"
+              aria-label="Open on X"
             >
               <ExternalLink size={14} />
             </a>
@@ -447,7 +446,7 @@ function DesktopReelSlide({
               {tweet.body && (
                 <div
                   onClick={() => setCaptionExpanded((v) => !v)}
-                  title={captionExpanded ? 'Click to collapse' : 'Click to read full caption'}
+                  aria-label={captionExpanded ? 'Click to collapse' : 'Click to read full caption'}
                   style={{
                     fontSize: 14,
                     color: 'rgba(255,255,255,0.8)',
@@ -474,7 +473,7 @@ function DesktopReelSlide({
               {tweet.body && (
                 <div
                   onClick={() => setCaptionExpanded((v) => !v)}
-                  title={captionExpanded ? 'Click to collapse' : 'Click to read full post'}
+                  aria-label={captionExpanded ? 'Click to collapse' : 'Click to read full post'}
                   style={{
                     fontSize: 16.5,
                     color: '#FFFFFF',
@@ -788,7 +787,7 @@ function DesktopReelsView() {
 
           <button
             onClick={handleToggleDesktopMute}
-            title={muted ? 'Unmute videos (M)' : 'Mute videos (M)'}
+            aria-label={muted ? 'Unmute videos (M)' : 'Mute videos (M)'}
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 5,
               background: !muted ? 'rgba(255,255,255,0.14)' : 'transparent',
@@ -843,7 +842,7 @@ function DesktopReelsView() {
 
           <button
             onClick={() => load(true)}
-            title="Refresh X posts & Jupiter markets"
+            aria-label="Refresh X posts & Jupiter markets"
             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex', flexShrink: 0 }}
           >
             <RefreshCw size={15} color={C.secondary} className={refreshing ? 'spin' : undefined} />

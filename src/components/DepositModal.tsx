@@ -517,7 +517,7 @@ export default function DepositModal() {
             <button
               type="button"
               onClick={handleCopy}
-              title="Click to copy Solana address"
+              aria-label="Click to copy Solana address"
               style={{
                 width: '100%',
                 backgroundColor: '#16161C',

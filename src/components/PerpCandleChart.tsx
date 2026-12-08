@@ -450,7 +450,7 @@ export default function PerpCandleChart({
               <button
                 type="button"
                 onClick={() => handleZoom(1.28)}
-                title="Zoom out"
+                aria-label="Zoom out"
                 style={{
                   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                   width: 24, height: 24, borderRadius: 6,
@@ -463,7 +463,7 @@ export default function PerpCandleChart({
               <button
                 type="button"
                 onClick={() => handleZoom(0.76)}
-                title="Zoom in"
+                aria-label="Zoom in"
                 style={{
                   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                   width: 24, height: 24, borderRadius: 6,
@@ -476,7 +476,7 @@ export default function PerpCandleChart({
               <button
                 type="button"
                 onClick={handleResetView}
-                title="Reset zoom & price scale"
+                aria-label="Reset zoom & price scale"
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: 4,
                   height: 24, padding: '0 8px', borderRadius: 6,
@@ -491,7 +491,7 @@ export default function PerpCandleChart({
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
-            title={collapsed ? 'Expand chart' : 'Collapse chart'}
+            aria-label={collapsed ? 'Expand chart' : 'Collapse chart'}
             style={{
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               width: 24, height: 24, borderRadius: 6,

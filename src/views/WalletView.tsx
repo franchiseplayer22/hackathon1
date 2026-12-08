@@ -204,7 +204,7 @@ export default function WalletView({ embedded = false }: { embedded?: boolean })
             <button
               onClick={() => addr && refresh(addr)}
               style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex', alignItems: 'center' }}
-              title="Refresh Solana positions"
+              aria-label="Refresh Solana positions"
             >
               <RefreshCw size={16} color={C.secondary} className={loading ? 'spin' : undefined} />
             </button>

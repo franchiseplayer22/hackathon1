@@ -174,7 +174,6 @@ export default function LoginView() {
             <button
               type="button"
               aria-label="Continue with Google"
-              title="Continue with Google"
               className="pressable"
               onClick={() => login({ loginMethods: ['google'] })}
               style={circleBtnStyle}
@@ -184,7 +183,6 @@ export default function LoginView() {
             <button
               type="button"
               aria-label="Continue with Apple"
-              title="Continue with Apple"
               className="pressable"
               onClick={() => login({ loginMethods: ['apple'] })}
               style={circleBtnStyle}
@@ -195,7 +193,6 @@ export default function LoginView() {
               <button
                 type="button"
                 aria-label="Continue with Solana wallet"
-                title="Continue with Solana wallet"
                 className="pressable"
                 onClick={() => login({ loginMethods: ['wallet'] })}
                 style={circleBtnStyle}
@@ -206,7 +203,6 @@ export default function LoginView() {
               <button
                 type="button"
                 aria-label="Continue with Email"
-                title="Continue with Email"
                 className="pressable"
                 onClick={() => login({ loginMethods: ['email'] })}
                 style={circleBtnStyle}
@@ -217,7 +213,6 @@ export default function LoginView() {
             <button
               type="button"
               aria-label="Continue with Passkey"
-              title="Continue with Passkey"
               className="pressable"
               onClick={() => login({ loginMethods: ['passkey'] })}
               style={circleBtnStyle}

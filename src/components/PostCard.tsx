@@ -134,7 +134,7 @@ function JupPerpEmbed({ hl, cardVariant }: { hl: NonNullable<Post['jupPosition']
           navigate(`/perp/${coinUpper}`)
         }
       }}
-      title={isJupCoin(coinUpper) ? `View ${coinUpper}-PERP chart` : 'Open post'}
+      aria-label={isJupCoin(coinUpper) ? `View ${coinUpper}-PERP chart` : 'Open post'}
       className={`pressable ${variantClass}`}
       style={{ backgroundColor: cardVariant === 'standard' ? '#0D0D10' : undefined, borderRadius: 12, marginTop: 10, overflow: 'hidden', cursor: 'pointer' }}
     >
@@ -157,7 +157,7 @@ function JupPerpEmbed({ hl, cardVariant }: { hl: NonNullable<Post['jupPosition']
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 10.5, color: '#7C7C88', textDecoration: 'none' }}
-              title="Verify on Solscan"
+              aria-label="Verify on Solscan"
             >
               Solscan <ExternalLink size={9.5} />
             </a>
@@ -345,7 +345,7 @@ function PostCardInner({ post, thread, showMarket, holdingLabel, onSelectBoard, 
               <TierUsername text={posterHandle} tier={userTier} />
             </button>
             {portfolioUsd != null && (
-              <span className="portfolio-pill" title="Portfolio value">{fmtPortfolio(portfolioUsd)}</span>
+              <span className="portfolio-pill" aria-label="Portfolio value">{fmtPortfolio(portfolioUsd)}</span>
             )}
             {boardLabel && (
               <button
@@ -502,7 +502,7 @@ function PostCardInner({ post, thread, showMarket, holdingLabel, onSelectBoard, 
                         <button
                           key={side}
                           className="side-pill"
-                          title={`${side === 'long' ? 'Long' : 'Short'} ${jupCoin} ${jup.leverage}×`}
+                          aria-label={`${side === 'long' ? 'Long' : 'Short'} ${jupCoin} ${jup.leverage}×`}
                           onClick={(e) => {
                             e.stopPropagation()
                             openTrade({ coin: jupCoin, side, leverage: jup.leverage, from: posterHandle })

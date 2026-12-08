@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, ArrowDownWideNarrow, ChevronDown } from 'lucide-react'
+import { Search, ArrowDownWideNarrow, ChevronDown, Check } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import { COIN_LOGO } from '@/components/PostCard'
 import { isLivePred } from '@/stores/usePositionStore'
@@ -13,6 +13,7 @@ const RED = '#EB2E2B'
 
 type Status = 'active' | 'closed'
 type SortKey = 'value' | 'pnl' | 'newest'
+const SORT_LABEL: Record<SortKey, string> = { value: 'Value', pnl: 'PnL', newest: 'Newest' }
 
 interface Row {
   key: string
@@ -70,6 +71,14 @@ export default function PositionsPanel({
   const navigate = useNavigate()
   const [status, setStatus] = useState<Status>('active')
   const [sort, setSort] = useState<SortKey>('value')
+  const [sortOpen, setSortOpen] = useState(false)
+  const sortRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!sortOpen) return
+    const close = (e: PointerEvent) => { if (!sortRef.current?.contains(e.target as Node)) setSortOpen(false) }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [sortOpen])
   const [query, setQuery] = useState('')
 
   const rows = useMemo<Row[]>(() => {
@@ -170,27 +179,52 @@ export default function PositionsPanel({
             </button>
           ))}
         </div>
-        <label
-          style={{
-            flex: 1, position: 'relative', display: 'flex', alignItems: 'center', gap: 8,
-            padding: '0 12px', borderRadius: 12, background: '#111114', border: `1px solid ${C.divider}`,
-            color: '#fff', fontSize: 14, fontWeight: 600, fontFamily: GEIST, cursor: 'pointer',
-          }}
-        >
-          <ArrowDownWideNarrow size={16} color="#fff" />
-          <span style={{ flex: 1 }}>{sort === 'value' ? 'Value' : sort === 'pnl' ? 'PnL' : 'Newest'}</span>
-          <ChevronDown size={15} color={C.secondary} />
-          <select
+        <div ref={sortRef} style={{ flex: 1, position: 'relative' }}>
+          <button
+            type="button"
             aria-label="Sort positions"
-            value={sort}
-            onChange={(e) => setSort(e.target.value as SortKey)}
-            style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer' }}
+            aria-expanded={sortOpen}
+            onClick={() => setSortOpen((o) => !o)}
+            style={{
+              width: '100%', height: '100%', display: 'flex', alignItems: 'center', gap: 8,
+              padding: '0 12px', borderRadius: 12, background: '#111114', border: `1px solid ${C.divider}`,
+              color: '#fff', fontSize: 14, fontWeight: 600, fontFamily: GEIST, cursor: 'pointer',
+            }}
           >
-            <option value="value">Value</option>
-            <option value="pnl">PnL</option>
-            <option value="newest">Newest</option>
-          </select>
-        </label>
+            <ArrowDownWideNarrow size={16} color="#fff" />
+            <span style={{ flex: 1, textAlign: 'left' }}>{SORT_LABEL[sort]}</span>
+            <ChevronDown size={15} color={C.secondary} style={{ transform: sortOpen ? 'rotate(180deg)' : undefined, transition: 'transform 0.15s' }} />
+          </button>
+          {sortOpen && (
+            <div
+              role="listbox"
+              style={{
+                position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, zIndex: 30,
+                padding: 4, borderRadius: 12, background: '#16161A', border: `1px solid ${C.divider}`,
+                boxShadow: '0 12px 32px rgba(0,0,0,0.55)',
+              }}
+            >
+              {(Object.keys(SORT_LABEL) as SortKey[]).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="option"
+                  aria-selected={sort === k}
+                  onClick={() => { setSort(k); setSortOpen(false) }}
+                  style={{
+                    width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    padding: '10px 10px', borderRadius: 9, border: 'none', cursor: 'pointer',
+                    background: sort === k ? '#26262B' : 'transparent',
+                    color: sort === k ? '#fff' : C.secondary, fontSize: 14, fontWeight: 600, fontFamily: GEIST,
+                  }}
+                >
+                  {SORT_LABEL[k]}
+                  {sort === k && <Check size={15} color="#fff" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Search */}

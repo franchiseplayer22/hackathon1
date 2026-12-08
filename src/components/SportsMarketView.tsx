@@ -587,7 +587,7 @@ export default function SportsMarketView({
           >
             <button
               type="button"
-              title="Rules"
+              aria-label="Rules"
               onClick={() => {
                 setTab('Rules')
                 tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -598,7 +598,7 @@ export default function SportsMarketView({
             </button>
             <button
               type="button"
-              title="Share"
+              aria-label="Share"
               onClick={() => navigator.share?.({ title: event.title, url: window.location.href }).catch(() => navigator.clipboard?.writeText(window.location.href).catch(() => {}))}
               style={{ width: 34, height: 32, background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
             >
@@ -677,7 +677,7 @@ export default function SportsMarketView({
                   <div style={{ fontSize: 13, fontWeight: 700, color: '#fff', display: 'flex', alignItems: 'center', gap: 5 }}>
                     <span>{abbrA}</span>
                     {liveScore?.teamA.possession && (
-                      <span title="Possession" style={{ width: 6, height: 6, borderRadius: 99, background: colorA, boxShadow: `0 0 8px ${colorA}` }} />
+                      <span aria-label="Possession" style={{ width: 6, height: 6, borderRadius: 99, background: colorA, boxShadow: `0 0 8px ${colorA}` }} />
                     )}
                   </div>
                   {liveScore?.teamA.record && (
@@ -728,7 +728,7 @@ export default function SportsMarketView({
                 <div style={{ textAlign: 'right', paddingRight: 2 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 5 }}>
                     {liveScore?.teamB.possession && (
-                      <span title="Possession" style={{ width: 6, height: 6, borderRadius: 99, background: colorB, boxShadow: `0 0 8px ${colorB}` }} />
+                      <span aria-label="Possession" style={{ width: 6, height: 6, borderRadius: 99, background: colorB, boxShadow: `0 0 8px ${colorB}` }} />
                     )}
                     <span>{abbrB}</span>
                   </div>
