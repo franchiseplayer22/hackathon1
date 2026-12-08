@@ -1,6 +1,7 @@
 // Vercel Serverless Function: GET /api/import-tweet?url=https://x.com/user/status/123456
 // Fetches any live public X/Twitter post (including embedded MP4 video_url) via FxTwitter,
 // caches it in Supabase `twitter_posts`, and returns the normalized post.
+// With `&preview=1` it only looks the post up: nothing is cached, so it never reaches the feed.
 
 function parseTweetUrl(raw: string): { handle: string; tweetId: string } | null {
   const m = raw.trim().match(/(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com)\/([A-Za-z0-9_]{1,20})\/status\/(\d+)/i)
@@ -21,6 +22,7 @@ function inferCategory(text: string): string {
 export default async function handler(req: any, res: any) {
   res.setHeader('Content-Type', 'application/json')
   const rawUrl = String(req.query?.url ?? '').trim()
+  const preview = String(req.query?.preview ?? '') === '1'
   const parsed = parseTweetUrl(rawUrl)
   if (!parsed) {
     res.status(400).json({ error: 'Paste a valid X/Twitter status link (e.g. https://x.com/user/status/...)' })
@@ -79,7 +81,7 @@ export default async function handler(req: any, res: any) {
 
     const supaUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL
     const supaKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY
-    if (supaUrl && supaKey) {
+    if (supaUrl && supaKey && !preview) {
       await fetch(`${supaUrl}/rest/v1/twitter_posts?on_conflict=tweet_id`, {
         method: 'POST',
         headers: {

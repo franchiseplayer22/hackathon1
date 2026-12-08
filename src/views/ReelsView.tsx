@@ -13,6 +13,7 @@ import { useIsDesktop } from '@/lib/useIsDesktop'
 import type { WireCategory } from '@/lib/twitterFeed'
 import { COIN_LOGO, relativeTime } from '@/components/PostCard'
 import MarketEmbed from '@/components/MarketEmbed'
+import XLinkMarketLookup from '@/components/XLinkMarketLookup'
 import { fetchEvent, searchEvents, eventToMarketRef, toMarketRef, type PredEvent, type PredMarket } from '@/lib/jupPredict'
 
 const GEIST = "'Geist', system-ui, sans-serif"
@@ -633,18 +634,13 @@ function DesktopReelsView() {
   const tweets = useTwitterFeedStore((s) => s.tweets)
   const loading = useTwitterFeedStore((s) => s.loading)
   const refreshing = useTwitterFeedStore((s) => s.refreshing)
-  const importing = useTwitterFeedStore((s) => s.importing)
   const load = useTwitterFeedStore((s) => s.load)
-  const importTweet = useTwitterFeedStore((s) => s.importTweet)
 
   const [category, setCategory] = useState<WireCategory>('all')
   const [videosOnly, setVideosOnly] = useState(false)
   const [muted, setMuted] = useState(true)
   const [activeIndex, setActiveIndex] = useState(0)
   const [importOpen, setImportOpen] = useState(false)
-  const [urlInput, setUrlInput] = useState('')
-  const [importError, setImportError] = useState<string | null>(null)
-  const [importSuccess, setImportSuccess] = useState(false)
 
   useEffect(() => {
     load()
@@ -712,23 +708,6 @@ function DesktopReelsView() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [handleToggleDesktopMute])
-
-  async function handleImport(e: React.FormEvent) {
-    e.preventDefault()
-    if (!urlInput.trim() || importing) return
-    setImportError(null)
-    setImportSuccess(false)
-    try {
-      await importTweet(urlInput.trim())
-      setUrlInput('')
-      setImportSuccess(true)
-      setActiveIndex(0)
-      scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
-      setTimeout(() => { setImportSuccess(false); setImportOpen(false) }, 1100)
-    } catch (err: any) {
-      setImportError(err?.message ?? 'Could not import that link')
-    }
-  }
 
   return (
     <div
@@ -823,7 +802,7 @@ function DesktopReelsView() {
           </button>
 
           <button
-            onClick={() => { setImportOpen((v) => !v); setImportError(null) }}
+            onClick={() => setImportOpen((v) => !v)}
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 4,
               background: importOpen ? 'rgba(255,255,255,0.14)' : 'transparent',
@@ -850,34 +829,9 @@ function DesktopReelsView() {
         </div>
 
         {importOpen && (
-          <form onSubmit={handleImport} style={{ padding: '0 12px 10px' }}>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="Paste any x.com/user/status/... link"
-                style={{
-                  flex: 1, backgroundColor: '#16161C', border: `1px solid ${C.divider}`,
-                  borderRadius: 10, padding: '8px 11px', fontSize: 13, color: '#fff', outline: 'none',
-                }}
-                autoFocus
-              />
-              <button
-                type="submit"
-                disabled={!urlInput.trim() || importing}
-                style={{
-                  background: urlInput.trim() ? '#fff' : '#26262C',
-                  color: urlInput.trim() ? '#000' : C.secondary,
-                  border: 'none', borderRadius: 10, padding: '0 14px',
-                  fontSize: 13, fontWeight: 700, cursor: urlInput.trim() ? 'pointer' : 'not-allowed',
-                  display: 'inline-flex', alignItems: 'center', gap: 5,
-                }}
-              >
-                {importSuccess ? <Check size={14} /> : importing ? 'Matching…' : 'Match'}
-              </button>
-            </div>
-            {importError && <div style={{ marginTop: 5, fontSize: 12, color: YUSO_RED }}>{importError}</div>}
-          </form>
+          <div style={{ padding: '0 12px 10px' }}>
+            <XLinkMarketLookup compact />
+          </div>
         )}
       </div>
 
@@ -1933,18 +1887,13 @@ function MobileReelsView() {
   const tweets = useTwitterFeedStore((s) => s.tweets)
   const loading = useTwitterFeedStore((s) => s.loading)
   const refreshing = useTwitterFeedStore((s) => s.refreshing)
-  const importing = useTwitterFeedStore((s) => s.importing)
   const load = useTwitterFeedStore((s) => s.load)
-  const importTweet = useTwitterFeedStore((s) => s.importTweet)
 
   const [category, setCategory] = useState<WireCategory>('all')
   const [muted, setMuted] = useState(true)
   const [activeIndex, setActiveIndex] = useState(0)
   const [hostVersion, setHostVersion] = useState(0)
   const [optionsOpen, setOptionsOpen] = useState(false)
-  const [urlInput, setUrlInput] = useState('')
-  const [importError, setImportError] = useState<string | null>(null)
-  const [importSuccess, setImportSuccess] = useState(false)
 
   useEffect(() => {
     load()
@@ -2196,27 +2145,6 @@ function MobileReelsView() {
     }
   }
 
-  async function handleImport(e: React.FormEvent) {
-    e.preventDefault()
-    if (!urlInput.trim() || importing) return
-    setImportError(null)
-    setImportSuccess(false)
-    try {
-      const imported = await importTweet(urlInput.trim())
-      if (!imported.videoUrl) {
-        setImportError('No video found on that X post.')
-        return
-      }
-      setUrlInput('')
-      setImportSuccess(true)
-      setActiveIndex(0)
-      scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
-      setTimeout(() => { setImportSuccess(false); setOptionsOpen(false) }, 900)
-    } catch (err: any) {
-      setImportError(err?.message ?? 'Could not import that link')
-    }
-  }
-
   return (
     <div
       style={{
@@ -2260,7 +2188,7 @@ function MobileReelsView() {
         </button>
 
         <button
-          onClick={() => { setOptionsOpen(true); setImportError(null) }}
+          onClick={() => setOptionsOpen(true)}
           aria-label="Filter and import"
           style={{
             width: 34,
@@ -2409,47 +2337,12 @@ function MobileReelsView() {
               })}
             </div>
 
-            <form onSubmit={handleImport} style={{ marginBottom: 12 }}>
+            <div style={{ marginBottom: 12 }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.55)', marginBottom: 8 }}>
-                Import X video
+                Check an X post for a market
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  value={urlInput}
-                  onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="https://x.com/user/status/..."
-                  style={{
-                    flex: 1,
-                    background: 'rgba(255,255,255,0.07)',
-                    border: 'none',
-                    borderRadius: 12,
-                    padding: '10px 12px',
-                    fontSize: 13.5,
-                    color: '#fff',
-                  }}
-                />
-                <button
-                  type="submit"
-                  disabled={!urlInput.trim() || importing}
-                  style={{
-                    padding: '0 16px',
-                    borderRadius: 12,
-                    border: 'none',
-                    background: urlInput.trim() ? '#fff' : 'rgba(255,255,255,0.08)',
-                    color: urlInput.trim() ? '#000' : 'rgba(255,255,255,0.35)',
-                    fontSize: 13,
-                    fontWeight: 700,
-                    cursor: urlInput.trim() ? 'pointer' : 'not-allowed',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                  }}
-                >
-                  {importSuccess ? <Check size={14} /> : importing ? 'Adding…' : <><Link2 size={13} /> Add</>}
-                </button>
-              </div>
-              {importError && <div style={{ marginTop: 6, fontSize: 12, color: YUSO_RED }}>{importError}</div>}
-            </form>
+              <XLinkMarketLookup />
+            </div>
 
             <button
               onClick={() => { load(true); setOptionsOpen(false) }}

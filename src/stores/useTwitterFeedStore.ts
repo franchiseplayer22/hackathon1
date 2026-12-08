@@ -126,6 +126,8 @@ interface TwitterFeedState {
 
   load: (force?: boolean) => Promise<void>
   importTweet: (url: string) => Promise<MatchedTweet>
+  /** Looks an X post up and matches it to a live market without adding it to the feed or caching it. */
+  lookupTweet: (url: string) => Promise<MatchedTweet>
   setManualMarket: (tweetId: string, market: MarketRef) => Promise<void>
 }
 
@@ -279,6 +281,25 @@ export const useTwitterFeedStore = create<TwitterFeedState>((set, get) => ({
         refreshing: false,
         error: e?.message ?? 'Failed to load Twitter feed',
       })
+    }
+  },
+
+  lookupTweet: async (url) => {
+    const tweet = await importTweetFromUrl(url, { preview: true })
+    const jupPool = await getJupPredictionPool().catch(() => [])
+    const res = await matchTweetToJupiter({
+      body: tweet.body,
+      category: tweet.category,
+      pool: jupPool,
+      allowRemoteSearch: true,
+    })
+    return {
+      ...tweet,
+      matchedMarket: res.market,
+      matchedMarketId: res.market?.id ?? null,
+      matchedPerp: res.perpCoin,
+      matchedPerpCoin: res.perpCoin ?? null,
+      matchScore: res.score,
     }
   },
 

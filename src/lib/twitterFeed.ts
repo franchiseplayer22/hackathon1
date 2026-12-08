@@ -217,7 +217,7 @@ export async function fetchFreshTwitterWire(): Promise<PortedTweet[]> {
 }
 
 /** Imports any live X/Twitter post URL via /api/import-tweet or FxTwitter public API. */
-export async function importTweetFromUrl(rawUrl: string): Promise<PortedTweet> {
+export async function importTweetFromUrl(rawUrl: string, opts: { preview?: boolean } = {}): Promise<PortedTweet> {
   const m = rawUrl.trim().match(/(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com)\/([A-Za-z0-9_]{1,20})\/status\/(\d+)/i)
   if (!m) {
     throw new Error('Paste a valid X link (e.g. https://x.com/user/status/...)')
@@ -226,7 +226,7 @@ export async function importTweetFromUrl(rawUrl: string): Promise<PortedTweet> {
 
   // 1) Try Vercel API route first
   try {
-    const res = await fetch(`/api/import-tweet?url=${encodeURIComponent(rawUrl.trim())}`)
+    const res = await fetch(`/api/import-tweet?url=${encodeURIComponent(rawUrl.trim())}${opts.preview ? '&preview=1' : ''}`)
     const ct = res.headers.get('content-type') ?? ''
     if (ct.includes('application/json')) {
       const json = await res.json()
