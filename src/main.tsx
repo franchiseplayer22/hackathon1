@@ -25,6 +25,8 @@ createRoot(document.getElementById('root')!).render(
           walletChainType: 'solana-only',
         },
         embeddedWallets: {
+          // No approval popup: in-app (email/Google/Apple/passkey) wallets sign trades instantly.
+          showWalletUIs: false,
           solana: { createOnLogin: 'users-without-wallets' },
         },
         externalWallets: {
