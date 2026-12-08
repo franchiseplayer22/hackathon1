@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronLeft, Check, Share2 } from 'lucide-react'
+import { ChevronDown, ChevronLeft, Check } from 'lucide-react'
 import { C } from '@/constants/tokens'
 import PostCard, { COIN_LOGO, fmtPerpPnl } from '@/components/PostCard'
 import PerpCandleChart, { CANDLE_DOWN, CANDLE_UP } from '@/components/PerpCandleChart'
@@ -444,19 +444,6 @@ export default function PerpView() {
               )
             })}
           </div>
-
-          <button
-            type="button"
-            onClick={() => navigator.share?.({ title: isUpDown ? `${upDownCoin} Up/Down on yuso` : `${coin}-PERP on yuso`, url: window.location.href }).catch(() => navigator.clipboard?.writeText(window.location.href).catch(() => {}))}
-            aria-label="Share"
-            style={{
-              width: 36, height: 36, borderRadius: 999,
-              backgroundColor: '#141418', border: '1px solid rgba(255,255,255,0.1)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0,
-            }}
-          >
-            <Share2 size={16} color="#B8B8C2" />
-          </button>
         </div>
       </div>
 
