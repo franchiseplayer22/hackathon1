@@ -20,7 +20,6 @@ import { resolveHandle } from '@/lib/handles'
 import { isJupCoin } from '@/lib/jupPerps'
 import { useTradeSheetStore } from '@/stores/useTradeSheetStore'
 
-const JUP_PERPS_PROGRAM_ID = 'PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu'
 
 const CONSENSUS_TIER_PRIORITY: Array<{ id: TraderTierId; singular: string; plural: string }> = [
   { id: 'plat',      singular: 'Legend', plural: 'Legends' },
@@ -151,16 +150,19 @@ function JupPerpEmbed({ hl, cardVariant }: { hl: NonNullable<Post['jupPosition']
             <span style={{ fontSize: 11, color: '#686870', fontWeight: 500 }}>
               perps · {hl.leverage}× · {hl.isOpen ? 'Unrealized' : 'Realized'}
             </span>
-            <a
-              href={`https://solscan.io/account/${hl.positionPubkey || JUP_PERPS_PROGRAM_ID}`}
-              target="_blank"
-              rel="noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 10.5, color: '#7C7C88', textDecoration: 'none' }}
-              aria-label="Verify on Solscan"
-            >
-              Solscan <ExternalLink size={9.5} />
-            </a>
+            {/* Verify link only for a real onchain position account (seeded sample posts have none). */}
+            {hl.positionPubkey && (
+              <a
+                href={`https://solscan.io/account/${hl.positionPubkey}`}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 10.5, color: '#7C7C88', textDecoration: 'none' }}
+                aria-label="Verify on Solscan"
+              >
+                Solscan <ExternalLink size={9.5} />
+              </a>
+            )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <span style={{ fontSize: 14, fontWeight: 600, color: '#EDEDF0', letterSpacing: -0.1 }}>{hl.coin}-PERP</span>

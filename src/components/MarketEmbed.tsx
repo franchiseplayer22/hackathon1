@@ -4,7 +4,6 @@ import type { MarketRef } from '@/constants/models'
 import type { PredCallStats } from '@/lib/jupPredict'
 import { usePredictSheetStore } from '@/stores/usePredictSheetStore'
 
-const JUP_PREDICT_PROGRAM = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'
 
 const YES_SOLID    = '#15994E'
 const NO_SOLID     = '#C93B44'
@@ -106,9 +105,10 @@ export default function MarketEmbed({
               {category && (
                 <span style={{ fontSize: 11, color: '#686870', lineHeight: '14px' }}>{category}</span>
               )}
-              {(call || positionPubkey || market.source === 'jup') && (
+              {/* Verify link only for a real onchain position account, never a generic program page. */}
+              {positionPubkey && (
                 <a
-                  href={`https://solscan.io/account/${positionPubkey || JUP_PREDICT_PROGRAM}`}
+                  href={`https://solscan.io/account/${positionPubkey}`}
                   target="_blank"
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}
