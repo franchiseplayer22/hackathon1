@@ -760,8 +760,9 @@ input[type='number'] {
   overflow: hidden;
 }
 .pf-page > .pf-side, .pf-page > .pf-device { position: relative; z-index: 1; }
-/* Desktop presentation renders at 80% so the phone and pitch sit comfortably on laptop screens. */
-.pf-page > .pf-side, .pf-page > .pf-device { zoom: 0.8; }
+/* Desktop presentation renders at 60% so the phone and pitch sit comfortably on laptop screens. */
+.pf-page { --pf-zoom: 0.6; }
+.pf-page > .pf-side, .pf-page > .pf-device { zoom: var(--pf-zoom); }
 .pf-device {
   flex-shrink: 0;
   padding: 10px;
@@ -772,7 +773,9 @@ input[type='number'] {
 }
 .pf-screen {
   /* every height inside the app derives from --app-h, so it fits the frame */
-  --app-h: min(860px, calc(100dvh - 68px));
+  /* Divided by the zoom so the phone keeps its full height and just renders smaller, instead of
+     being squashed by the window height on laptops. */
+  --app-h: min(860px, calc((100dvh - 68px) / var(--pf-zoom, 1)));
   width: 400px;
   height: var(--app-h);
   border-radius: 40px;
@@ -801,7 +804,7 @@ input[type='number'] {
 }
 @media (max-height: 640px) {
   .pf-device { padding: 0; border: none; border-radius: 0; background: none; }
-  .pf-screen { --app-h: calc(100dvh - 48px); border-radius: 24px; }
+  .pf-screen { --app-h: calc((100dvh - 48px) / var(--pf-zoom, 1)); border-radius: 24px; }
 }
 
 /* No native scrollbars anywhere in the app: every surface still scrolls by touch, wheel and keys. */
