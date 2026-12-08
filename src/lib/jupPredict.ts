@@ -17,6 +17,10 @@ const API_KEY = (import.meta.env.VITE_JUP_API_KEY ?? '').trim()
 export const MIN_ORDER_USD = 5
 
 const MICRO = 1_000_000
+/** Book depth counts toward "available" only within this many dollars (5¢) of the best ask… */
+const MAX_SLIPPAGE = 0.05
+/** …and never above 99¢, where a winning contract returns ≤1%. */
+const PRICE_CEILING = 0.99
 
 const num = (v: unknown): number => {
   const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''))
@@ -444,9 +448,18 @@ export async function fetchOrderbook(marketId: string, signal?: AbortSignal): Pr
 export function simulateBuyLiquidity(book: PredOrderbook, isYes: boolean, amountUsd: number): BuyLiquidityAnalysis {
   const oppositeBids = isYes ? book.noBids : book.yesBids
   // Convert opposite bids into asks sorted cheapest ask first
-  const asks: BookLevel[] = oppositeBids
+  const allAsks: BookLevel[] = oppositeBids
     .map((b) => ({ price: Math.max(0.001, Math.min(0.999, 1 - b.price)), size: b.size }))
     .sort((a, b) => a.price - b.price)
+
+  // Only count depth a real buyer would take. Books carry huge resting bids at 0.1–1¢ (e.g. $9M+
+  // of NO at 0.1¢ on a 98¢ YES market), which read as millions of "liquidity" but would fill at
+  // 99.9¢ for a 0.1% return. Keep levels within MAX_SLIPPAGE of the best ask and at or below
+  // PRICE_CEILING (unless the best ask itself is already above it).
+  const ceiling = allAsks.length
+    ? Math.min(allAsks[0].price + MAX_SLIPPAGE, Math.max(PRICE_CEILING, allAsks[0].price))
+    : 0
+  const asks = allAsks.filter((lvl) => lvl.price <= ceiling + 1e-9)
 
   let totalAvailableUsd = 0
   for (const lvl of asks) {
