@@ -54,7 +54,7 @@ function AuthSync() {
 
 const POSITION_POLL_MS = 30_000
 
-/** Keeps the viewer's Jupiter Perps & Prediction positions fresh for the $20 gate, tiers, and auto-settling closed posts. */
+/** Keeps the viewer's Jupiter Perps & Prediction positions fresh for the $5 gate, tiers, and auto-settling closed posts. */
 function PositionSync() {
   const { authenticated, user } = usePrivy()
   const address = useActiveSolanaWallet()?.address ?? null

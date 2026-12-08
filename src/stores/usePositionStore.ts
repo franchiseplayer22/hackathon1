@@ -8,7 +8,7 @@ import {
 import { fetchPredPositions, type PredPosition } from '@/lib/jupPredict'
 import { fetchWalletUsd } from '@/lib/portfolio'
 
-/** The viewer's open & settled Jupiter positions (perps + prediction markets) — drives the $20 gate and on-chain PnL/tier. */
+/** The viewer's open & settled Jupiter positions (perps + prediction markets) — drives the $5 gate and on-chain PnL/tier. */
 interface PositionState {
   walletAddress: string | null
   positions: JupPerpPosition[]

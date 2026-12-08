@@ -548,7 +548,7 @@ function PostCardInner({ post, thread, showMarket, holdingLabel, onSelectBoard, 
             </button>
           )}
 
-          {/* Inline anti-sybil $20 vote gate */}
+          {/* Inline anti-sybil $5 vote gate */}
           {voteGateMsg && (
             <div
               onClick={(e) => e.stopPropagation()}

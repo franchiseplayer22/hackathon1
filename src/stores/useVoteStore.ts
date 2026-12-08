@@ -202,7 +202,7 @@ export const useVoteStore = create<VoteState>((set, get) => ({
     const prevVote = get().myVotes[postKey] ?? 0
     const nextVote: VoteDir | 0 = prevVote === dir ? 0 : dir
 
-    // Anti-sybil gate: require $20+ open Jupiter Perps or Prediction position
+    // Anti-sybil gate: require $5+ open Jupiter Perps or Prediction position
     if (nextVote !== 0 && !canPost(posState.openNotionalUsd)) {
       return {
         ok: false,

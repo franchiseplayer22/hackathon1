@@ -1,7 +1,7 @@
 import type { Post } from '@/constants/models'
 
-/** Minimum open Jupiter perps notional (USD) required to post anything. Keeps jeets out. */
-export const MIN_POSITION_USD = 20
+/** Minimum open Jupiter perps notional or prediction stake (USD) to post or vote: one minimum Jupiter Prediction bet ($5). */
+export const MIN_POSITION_USD = 5
 
 /** A post is allowed on the feed only if it carries a position — attached to the post or held in the background. */
 export function postHasPosition(post: Post): boolean {
