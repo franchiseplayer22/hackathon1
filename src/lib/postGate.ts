@@ -1,6 +1,6 @@
 import type { Post } from '@/constants/models'
 
-/** Minimum open Jupiter perps notional or prediction stake (USD) to post or vote: one minimum Jupiter Prediction bet ($5). */
+/** Minimum total (open Jupiter positions + wallet balance, USD) to post, reply or vote: one minimum Jupiter Prediction bet ($5). */
 export const MIN_POSITION_USD = 5
 
 /** A post is allowed on the feed only if it carries a position — attached to the post or held in the background. */
@@ -13,6 +13,6 @@ export function positionNotionalUsd(p: NonNullable<Post['jupPosition']>): number
   return Math.abs(p.sz) * p.entryPx
 }
 
-export function canPost(openNotionalUsd: number): boolean {
-  return openNotionalUsd >= MIN_POSITION_USD
+export function canPost(gateUsd: number): boolean {
+  return gateUsd >= MIN_POSITION_USD
 }

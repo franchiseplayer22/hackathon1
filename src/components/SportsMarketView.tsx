@@ -163,7 +163,7 @@ export default function SportsMarketView({
   const username = useAuthStore((s) => s.username)
   const openBet = usePredictSheetStore((s) => s.open)
   const predPositions = usePositionStore((s) => s.predPositions)
-  const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
+  const gateUsd = usePositionStore((s) => s.gateUsd)
 
   const teams = useMemo(() => extractTeams(event), [event])
   const teamA = teams?.teamA ?? primaryMarket
@@ -445,8 +445,8 @@ export default function SportsMarketView({
     const body = commentText.trim()
     if (!body || posting) return
     if (!username) { navigate('/login'); return }
-    if (!canPost(openNotionalUsd) && myPositions.length === 0) {
-      setCommentNotice(`Hold a $${MIN_POSITION_USD}+ position to post on yuso.`)
+    if (!canPost(gateUsd) && myPositions.length === 0) {
+      setCommentNotice(`You need $${MIN_POSITION_USD}+ in your account to post on yuso.`)
       return
     }
     setPosting(true)

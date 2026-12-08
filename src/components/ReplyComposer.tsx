@@ -21,9 +21,9 @@ export default function ReplyComposer({ parent, onClose }: Props) {
   const textRef = useRef<HTMLTextAreaElement>(null)
   const username = useAuthStore((s) => s.username)
   const addReply = useFeedStore((s) => s.addReply)
-  const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
+  const gateUsd = usePositionStore((s) => s.gateUsd)
   const positions = usePositionStore((s) => s.positions)
-  const hasOpenPos = canPost(openNotionalUsd)
+  const hasOpenPos = canPost(gateUsd)
 
   useEffect(() => { textRef.current?.focus() }, [])
 

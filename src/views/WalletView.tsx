@@ -58,7 +58,7 @@ export default function WalletView({ embedded = false }: { embedded?: boolean })
   const closedTrades = usePositionStore((s) => s.closedTrades)
   const predPositions = usePositionStore((s) => s.predPositions)
   const walletUsd = usePositionStore((s) => s.walletUsd)
-  const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
+  const gateUsd = usePositionStore((s) => s.gateUsd)
   const totalPnlUsd = usePositionStore((s) => s.totalPnlUsd)
   const loading = usePositionStore((s) => s.loading)
   const refresh = usePositionStore((s) => s.refresh)
@@ -94,7 +94,7 @@ export default function WalletView({ embedded = false }: { embedded?: boolean })
   const shortAddr = addr ? `${addr.slice(0, 5)}…${addr.slice(-4)}` : 'Connecting…'
   const livePreds = predPositions.filter(isLivePred)
   const settledPreds = predPositions.filter((p) => !isLivePred(p))
-  const unlocked = canPost(openNotionalUsd)
+  const unlocked = canPost(gateUsd)
 
   const linkedEmail = user?.email?.address ?? null
   const linkedGoogle = user?.google?.email ?? null

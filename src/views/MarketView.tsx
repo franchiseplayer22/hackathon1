@@ -83,7 +83,7 @@ export default function MarketView() {
   const username = useAuthStore((s) => s.username)
   const openBet = usePredictSheetStore((s) => s.open)
   const predPositions = usePositionStore((s) => s.predPositions)
-  const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
+  const gateUsd = usePositionStore((s) => s.gateUsd)
 
   const isDesktop = useIsDesktop()
   const setMarketForPanel = useMarketViewStore((s) => s.setMarket)
@@ -262,8 +262,8 @@ export default function MarketView() {
       navigate('/login')
       return
     }
-    if (!canPost(openNotionalUsd) && myPositions.length === 0) {
-      setCommentNotice(`Hold a $${MIN_POSITION_USD}+ position to post on yuso.`)
+    if (!canPost(gateUsd) && myPositions.length === 0) {
+      setCommentNotice(`You need $${MIN_POSITION_USD}+ in your account to post on yuso.`)
       return
     }
     const targetMarket = leadMarket ?? market

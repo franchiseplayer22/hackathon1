@@ -8,7 +8,7 @@ import {
 import { fetchPredPositions, type PredPosition } from '@/lib/jupPredict'
 import { fetchWalletUsd } from '@/lib/portfolio'
 
-/** The viewer's open & settled Jupiter positions (perps + prediction markets) — drives the $5 gate and on-chain PnL/tier. */
+/** The viewer's open & settled Jupiter positions (perps + prediction markets) — drives the $5 gate (positions + wallet balance) and on-chain PnL/tier. */
 interface PositionState {
   walletAddress: string | null
   positions: JupPerpPosition[]
@@ -18,6 +18,8 @@ interface PositionState {
   walletUsd: number | null
   /** Perp notional + current value of open prediction positions, in USD. */
   openNotionalUsd: number
+  /** What the posting/voting gate counts: open positions plus everything in the wallet (USDC, JupUSD, other tokens, SOL). */
+  gateUsd: number
   /** Realized PnL from closed perps + settled prediction markets. */
   realizedPnlUsd: number
   /** Combined open + realized PnL across Jupiter Perps & Prediction Markets. */
@@ -44,6 +46,7 @@ export const usePositionStore = create<PositionState>((set, get) => ({
   predPositions: [],
   walletUsd: null,
   openNotionalUsd: 0,
+  gateUsd: 0,
   realizedPnlUsd: 0,
   totalPnlUsd: 0,
   resolvedCount: 0,
@@ -61,6 +64,7 @@ export const usePositionStore = create<PositionState>((set, get) => ({
         predPositions: [],
         walletUsd: null,
         openNotionalUsd: 0,
+        gateUsd: 0,
         realizedPnlUsd: 0,
         totalPnlUsd: 0,
         resolvedCount: 0,
@@ -92,15 +96,18 @@ export const usePositionStore = create<PositionState>((set, get) => ({
       settledPreds.reduce((s, p) => s + (p.pnlUsd || 0), 0)
     const resolvedCount = closedTrades.length + settledPreds.length
 
+    const openNotionalUsd =
+      positions.reduce((s, p) => s + p.sizeUsd, 0) +
+      livePreds.reduce((s, p) => s + (p.valueUsd || p.costUsd), 0)
+
     const failed = [perps, preds].find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined
     set({
       positions,
       closedTrades,
       predPositions,
       walletUsd,
-      openNotionalUsd:
-        positions.reduce((s, p) => s + p.sizeUsd, 0) +
-        livePreds.reduce((s, p) => s + (p.valueUsd || p.costUsd), 0),
+      openNotionalUsd,
+      gateUsd: openNotionalUsd + (walletUsd ?? 0),
       realizedPnlUsd,
       totalPnlUsd: openPnlUsd + realizedPnlUsd,
       resolvedCount,
@@ -117,6 +124,7 @@ export const usePositionStore = create<PositionState>((set, get) => ({
     predPositions: [],
     walletUsd: null,
     openNotionalUsd: 0,
+    gateUsd: 0,
     realizedPnlUsd: 0,
     totalPnlUsd: 0,
     resolvedCount: 0,

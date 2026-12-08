@@ -130,7 +130,7 @@ export default function LikersDrawer({ likes, downvoteCount, coin, marketId, onC
         </div>
 
         <div style={{ paddingTop: 10, fontSize: 11.5, color: '#686870', textAlign: 'center' }}>
-          {downvoteCount > 0 ? `${downvoteCount} anonymous dislikes` : 'Dislikes stay anonymous'} · ${MIN_POSITION_USD}+ open position required to vote
+          {downvoteCount > 0 ? `${downvoteCount} anonymous dislikes` : 'Dislikes stay anonymous'} · ${MIN_POSITION_USD}+ in your account required to vote
         </div>
       </div>
     </div>

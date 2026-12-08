@@ -202,11 +202,11 @@ export const useVoteStore = create<VoteState>((set, get) => ({
     const prevVote = get().myVotes[postKey] ?? 0
     const nextVote: VoteDir | 0 = prevVote === dir ? 0 : dir
 
-    // Anti-sybil gate: require $5+ open Jupiter Perps or Prediction position
-    if (nextVote !== 0 && !canPost(posState.openNotionalUsd)) {
+    // Anti-sybil gate: require $5+ across open Jupiter positions and wallet balance
+    if (nextVote !== 0 && !canPost(posState.gateUsd)) {
       return {
         ok: false,
-        reason: `Open a $${MIN_POSITION_USD}+ Jupiter position to vote`,
+        reason: `You need $${MIN_POSITION_USD}+ in your account to vote`,
       }
     }
 

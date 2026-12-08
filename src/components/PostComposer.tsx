@@ -23,10 +23,10 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
   const [submitting, setSubmitting] = useState(false)
   const username = useAuthStore((s) => s.username)
   const addPost = useFeedStore((s) => s.addPost)
-  const openNotionalUsd = usePositionStore((s) => s.openNotionalUsd)
+  const gateUsd = usePositionStore((s) => s.gateUsd)
   const positions = usePositionStore((s) => s.positions)
   const walletAddress = usePositionStore((s) => s.walletAddress)
-  const unlocked = canPost(openNotionalUsd)
+  const unlocked = canPost(gateUsd)
   const predPositions = usePositionStore((s) => s.predPositions)
   const sortedPositions = [...positions].sort((a, b) => b.sizeUsd - a.sizeUsd)
   const livePreds = predPositions.filter(isLivePred).sort((a, b) => b.valueUsd - a.valueUsd)
@@ -118,10 +118,10 @@ export default function PostComposer({ boardSlug: initialBoard, onClose }: Props
             </div>
             <div style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>Skin in the game required</div>
             <div style={{ fontSize: 13.5, color: C.secondary, marginTop: 6, lineHeight: '19px' }}>
-              You need at least ${MIN_POSITION_USD} in open Jupiter perps or prediction bets to post.
+              You need at least ${MIN_POSITION_USD} in your account (wallet balance or open bets) to post.
               <br />{walletAddress
-                ? <>Your open size: ${openNotionalUsd.toFixed(2)}</>
-                : 'Connect a Solana wallet so we can see your positions.'}
+                ? <>Your account: ${gateUsd.toFixed(2)}</>
+                : 'Connect a Solana wallet so we can see your balance.'}
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button onClick={() => goTrade('long')} className="pill-btn pill-long">Long SOL</button>
