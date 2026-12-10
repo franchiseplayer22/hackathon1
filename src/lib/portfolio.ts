@@ -6,9 +6,7 @@ import { fetchJupPositions, fetchMarketStats, USDC_MINT, type JupPerpPosition } 
 import { fetchPredPositions, type PredPosition } from '@/lib/jupPredict'
 
 const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
-const JUP_SWAP_BASE = (import.meta.env.VITE_JUP_API_KEY ?? '').trim()
-  ? 'https://api.jup.ag/swap/v1'
-  : 'https://lite-api.jup.ag/swap/v1'
+const CG_API_KEY = (import.meta.env.VITE_COINGECKO_API_KEY ?? '').trim()
 
 export interface ExtraToken {
   mint: string
@@ -18,27 +16,31 @@ export interface ExtraToken {
   isStable: boolean
 }
 
-/** Get USD value for a token by quoting it against USDC via Jupiter swap. */
-async function quoteTokenToUsdc(mint: string, uiAmount: number, decimals: number): Promise<number> {
+/** Batch-fetch USD prices for Solana token mints via CoinGecko. */
+async function fetchCoinGeckoPrices(mints: string[]): Promise<Record<string, number>> {
+  if (!CG_API_KEY || mints.length === 0) return {}
   try {
-    const atomic = Math.floor(uiAmount * Math.pow(10, decimals))
-    if (atomic < 1) return 0
     const qs = new URLSearchParams({
-      inputMint: mint,
-      outputMint: USDC_MINT,
-      amount: String(atomic),
-      slippageBps: '200',
+      contract_addresses: mints.join(','),
+      vs_currencies: 'usd',
     })
-    const res = await fetch(`${JUP_SWAP_BASE}/quote?${qs}`)
-    if (!res.ok) return 0
-    const q = await res.json() as { outAmount?: string; inAmount?: string }
-    return parseInt(q.outAmount ?? '0') / 1_000_000
+    const res = await fetch(
+      `https://pro-api.coingecko.com/api/v3/simple/token_price/solana?${qs}`,
+      { headers: { 'x-cg-pro-api-key': CG_API_KEY } },
+    )
+    if (!res.ok) return {}
+    const data = await res.json() as Record<string, { usd?: number }>
+    const out: Record<string, number> = {}
+    for (const [mint, info] of Object.entries(data)) {
+      if (info?.usd) out[mint] = info.usd
+    }
+    return out
   } catch {
-    return 0
+    return {}
   }
 }
 
-/** All non-USDC, non-zero-balance tokens in a wallet with USD values via swap quotes. */
+/** All non-USDC, non-zero-balance tokens in a wallet with USD prices via CoinGecko. */
 export async function fetchExtraTokens(address: string): Promise<ExtraToken[]> {
   const [{ PublicKey }, conn] = await Promise.all([import('@solana/web3.js'), getConnection()])
   const owner = new PublicKey(address)
@@ -61,22 +63,20 @@ export async function fetchExtraTokens(address: string): Promise<ExtraToken[]> {
 
   if (raw.length === 0) return []
 
-  // Quote each token against USDC in parallel (cap at 10 tokens)
-  const results = await Promise.all(
-    raw.slice(0, 10).map(async (t) => {
-      const usd = await quoteTokenToUsdc(t.mint, t.uiAmount, t.decimals)
-      const pricePerToken = t.uiAmount > 0 ? usd / t.uiAmount : 0
+  const prices = await fetchCoinGeckoPrices(raw.map((t) => t.mint))
+
+  return raw
+    .map((t) => {
+      const price = prices[t.mint] ?? 0
       return {
         mint: t.mint,
         uiAmount: t.uiAmount,
         decimals: t.decimals,
-        usd,
-        isStable: pricePerToken >= 0.93 && pricePerToken <= 1.07,
+        usd: t.uiAmount * price,
+        isStable: price >= 0.93 && price <= 1.07,
       }
-    }),
-  )
-
-  return results.filter((t) => t.usd > 0.01)
+    })
+    .filter((t) => t.usd > 0.01)
 }
 
 export const SOLANA_RPC =
